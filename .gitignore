@@ -1,0 +1,6 @@
+.godot/
+*.import.tmp
+/export/
+/out/
+*.translation
+.DS_Store
