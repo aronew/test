@@ -90,7 +90,8 @@ headless; add `--gfx` for tests that save screenshots to `out/` (needs `xvfb-run
 | `duel`, `bossmoves` | every creature (and an elite, and the boss) against a scripted fighter; the boss's ranged attacks |
 | `audit` | 42 generated stages: nothing in walls, nothing floating, keys for locks, exits present |
 | `envelope` | the jump tables of the reach model are what the hero does: every distance and rise, under the lowest ceiling promised and under open sky, with six kinds of sloppy timing |
-| `reach` | 42 generated areas (`--seeds=6`): each one proven, no place the hero cannot leave, nothing placed out of reach, a way on that needs nothing the player may lack |
+| `reach` | 42 generated areas (`--seeds=6`): each one proven, no place the hero cannot leave, nothing placed out of reach, a way on that needs nothing the player may lack; the same with only some kinds of lock open, and (`--objects=1`) for every combination of single locks, hidden walls and breakable floors |
+| `locks` | three hand-made maps where a half-open state is a trap (a breakable floor over a locked vault, a pit behind the key door that only a hidden wall leaves): the repair sees it, mends it without touching a lock, and the bot walks out of it with the real hero |
 | `traverse` | a bot plays every move the reach model promises on 14 generated areas with the real hero (about 86,000 moves; `--seeds=4` plays 28 areas) |
 | `soak` | a bot plays each area through the real run loop looking for script errors and stuck states |
 | `flow`, `bossrun` | title → play → shop → next area → death → new run → boss → victory |
@@ -119,17 +120,24 @@ does not fit through. So every area now goes through two more steps on the gener
    it tidies up: a ladder it set beside another one is taken out again if the area is proven without it,
    and thin platforms that hang where nobody can get onto them are removed.
 
-An area counts as proven when, with every lock shut and again with every lock open, no place that can be
-got to is without a way back to the entrance, everything placed (chests, waystones, doors, shops) can be
-reached, and a way on can be reached with nothing but what the area itself hands out. If an attempt cannot
-be proven the generator tries the next seed (up to eight). Things walled in for good are left out; a key
-goes to a holder that can be reached while the locks are still shut.
+An area counts as proven when no place where the hero's body fits, anywhere in the air the entrance is in,
+is without a way back to the entrance (whether or not the model knows a way *to* it: a blow or a lucky
+ledge grab can put the hero anywhere), everything placed (chests, waystones, doors, shops) can be reached,
+and a way on can be reached with nothing but what the area itself hands out. That is checked with every
+lock shut, with every lock open, and with only some kinds of lock open: breakable floors and hidden walls
+broken while the doors are shut (a floor that drops into a locked vault), the key used while the floors
+are whole, a rune seal open or not. If an attempt cannot be proven the generator tries the next seed (up
+to eight). Things walled in for good are left out; a key goes to a holder that can be reached while the
+locks are still shut.
 
 `tests/traverse.gd` holds the model to the game: a bot plays every single listed move with the real hero.
 
-What this does not cover: states between "all locks shut" and "all locks open" (one door open, another
-shut) are not analysed, and nothing here knows about being knocked somewhere by a blow. **Return to the
-entrance** in the pause menu is the way out for those. The model is also cautious: some stone ledges it
+What this does not cover: locks of one kind count as one switch in that proof (two breakable floors are
+broken together). `tools/t.sh reach --seeds=6 --objects=1` goes through every combination of single locks,
+hidden walls and breakable floors on its 42 areas (192 combinations, none of them a trap), but the game
+does not do that for each area it builds. And the model itself is held to the game by the bot on a sample
+of areas, not by a proof: a move it promises could still fail in a corner no test area has. **Return to
+the entrance** in the pause menu is the way out for those. The model is also cautious: some stone ledges it
 calls out of reach (about three or four an area) can be climbed with a well-placed ledge grab. Nothing is
 placed on them, and they are checked for a way back like everything else.
 

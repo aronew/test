@@ -58,7 +58,7 @@ static func generate(spec: Dictionary) -> Dictionary:
 ## Checks a generated level against what the hero can really do (Reach) and repairs it in place (Mend): ladders
 ## where a pit cannot be left or a ledge cannot be climbed, a few blocks cut where a ceiling is too low.
 ## Writes the changed cells back into gen["grid"] and gen["ext"]["cells"], and leaves in gen["ext"]["mend"]:
-##   {ok, score, left, ladders, added, carved, grounded, rounds, ms, notes,
+##   {ok, score, left, ladders, added, carved, grounded, rounds, ms, notes, states (lock states proven),
 ##    skip: {marker index: true} for things walled in for good,
 ##    shut: {marker index: true} for things within reach while every lock is shut,
 ##    mobs_shut: one byte per gen["mobs"] entry, 1 when within reach while every lock is shut}.
@@ -100,6 +100,7 @@ static func mend(gen: Dictionary) -> Dictionary:
 	for k: String in ["left", "ladders", "added", "carved", "grounded", "rounds", "ms", "notes"]:
 		info[k] = res[k]
 	info["cleared"] = int(res.get("cleared", 0))
+	info["states"] = int(res.get("states", 1))
 	info["joined"] = int(res.get("joined", 0))
 	# write the changes back
 	var out: PackedByteArray = res["cells"]
@@ -207,12 +208,16 @@ static func playfield(gen: Dictionary) -> Dictionary:
 				gates[mi] = cells
 	return {"level": L, "gates": gates}
 
-## Cell types with every lock and hidden wall shut, as the hero first meets them.
+## Cell types with every lock and hidden wall shut, as the hero first meets them. For Reach and Mend only: a
+## door that takes an ability is marked Reach.SEAL, which Level does not know.
 static func shut_cells(pf: Dictionary, markers: Array) -> PackedByteArray:
 	var L: Level = pf["level"]
 	var cells := L.cells.duplicate()
 	for mi: int in pf["gates"]:
-		var v := Level.BREAK if markers[mi]["type"] == "HiddenDoor" else Level.DOOR
+		var v := Level.DOOR
+		match String(markers[mi]["type"]):
+			"HiddenDoor": v = Level.BREAK
+			"AbilityLock": v = Reach.SEAL        # (only Reach and Mend read this: a door that may never open)
 		for c: Vector2i in pf["gates"][mi]:
 			cells[c.y * L.w + c.x] = v
 	return cells

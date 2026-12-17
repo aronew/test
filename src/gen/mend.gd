@@ -2,7 +2,8 @@ class_name Mend extends RefCounted
 ## Repairs a generated level until the reach model (Reach) proves it:
 ##   - every place the hero's body could end up has a way back to the entrance, and
 ##   - everything placed in the level can be reached from the entrance,
-## with the locks shut and with them open.
+## with the locks shut, with them open, and with only some kinds of them open (breakable floors and hidden
+## walls; key doors; doors that take an ability).
 ## Ladders that hang out of reach are run down to the floor. Where a pit cannot be left or a ledge cannot be
 ## climbed, a ladder is stood against it; where only a few blocks of stone are in the way (a step under a
 ## low ceiling, a crawl space too low for the hero), they are cut away.
@@ -26,7 +27,7 @@ static var debug := false
 static func run(cells: PackedByteArray, w: int, h: int, start: Vector2i, targets: Array, keep_in: Dictionary, probes: Array = []) -> Dictionary:
 	var t0 := Time.get_ticks_msec()
 	var typ := cells.duplicate()
-	var out := {"cells": typ, "ok": false, "added": 0, "ladders": 0, "carved": 0, "grounded": 0, "rounds": 0,
+	var out := {"cells": typ, "ok": false, "added": 0, "ladders": 0, "carved": 0, "grounded": 0, "rounds": 0, "states": 1,
 		"left": {"trapped": 0, "missed": 0}, "sealed": [], "notes": [], "placed": []}
 	# what stands somewhere keeps its cell and the floor under it
 	var keep := keep_in.duplicate()
@@ -38,196 +39,230 @@ static func run(cells: PackedByteArray, w: int, h: int, start: Vector2i, targets
 			if c != Level.AIR and c != Level.LADDER:
 				keep[yy * w + ci % w] = true
 				break
-	var gated := false
+	var kinds := 0        # the kinds of lock this level has
 	for i in typ.size():
-		if typ[i] == Level.DOOR or typ[i] == Level.BREAK:
-			gated = true
-			break
+		var c := typ[i]
+		if c >= Level.BREAK:
+			kinds |= Reach.BREAKS if c == Level.BREAK else (Reach.KEYS if c == Level.DOOR else Reach.SEALS)
+	var gated := kinds != 0
 	out["grounded"] = ground_ladders(typ, w, h, keep)
-	var states: Array = [true, false] if gated else [true]
+	# everything open and everything shut are repaired first. The states in between (floors and hidden walls
+	# broken while the doors are shut, the key used with the floors whole, ...) are checked after that, and
+	# join the repair only when one of them does not hold.
+	var states: Array = [Reach.OPEN_ALL, 0] if gated else [Reach.OPEN_ALL]
+	var between: Array = []
+	for m in range(1, Reach.OPEN_ALL):
+		var eff: int = m & kinds
+		if eff != 0 and eff != kinds and not between.has(eff):
+			between.append(eff)
+	out["states"] = states.size() + between.size()
 	var clean := false
 	var lab := _labels(typ, w, h)        # bodies of air with the locks shut: cutting stone never joins two
-	for round in ROUNDS:
-		out["rounds"] = round + 1
-		var before := int(out["added"]) + int(out["carved"])
-		var trapped := 0
-		var missed := 0
-		var sealed := {}
-		for open: bool in states:
-			var R := Reach.of(typ, w, h, open)
-			var s := R.node_below(start.x, start.y)
-			if s < 0:
-				(out["notes"] as Array).append("no footing at the entrance")
-				out["ms"] = Time.get_ticks_msec() - t0
-				return out
-			var air := R.air_nodes(start.x, start.y)
-			var in_air := PackedByteArray()
-			in_air.resize(2 * R.n)
-			for a in air:
-				in_air[a] = 1
-			# --- everything placed can be reached
-			var fwd := R.flood(PackedInt32Array([s]))
-			var reached := PackedInt32Array()
-			for a in air:
-				if fwd[a] == 1:
-					reached.append(a)
-			if debug:
-				var back0 := R.flood(PackedInt32Array([s]), true)
-				var nb := 0
+	for phase in 2:
+		clean = false
+		for round in ROUNDS:
+			out["rounds"] = int(out["rounds"]) + 1
+			var before := int(out["added"]) + int(out["carved"])
+			var trapped := 0
+			var missed := 0
+			var sealed := {}
+			for mask: int in states:
+				var open := mask == Reach.OPEN_ALL
+				var R := Reach.of_state(typ, w, h, mask)
+				var s := R.node_below(start.x, start.y)
+				if s < 0:
+					(out["notes"] as Array).append("no footing at the entrance")
+					out["ms"] = Time.get_ticks_msec() - t0
+					return out
+				var air := R.air_nodes(start.x, start.y)
+				var in_air := PackedByteArray()
+				in_air.resize(2 * R.n)
 				for a in air:
-					if back0[a] == 0:
-						nb += 1
-				print("   round %d %s: air %d, reached %d, cannot return %d, notes %d, %d ms" % [round, "open" if open else "shut", air.size(), reached.size(), nb, (out["notes"] as Array).size(), Time.get_ticks_msec() - t0])
-			for ti in targets.size():
-				var tc: Vector2i = targets[ti]
-				var t := R.node_below(tc.x, tc.y)
-				if t < 0 or in_air[t] == 0:
-					if open:
-						sealed[ti] = true
-					continue
-				if fwd[t] == 1:
-					continue
-				var co := R.flood(PackedInt32Array([t]), true)
-				var guard := 0
-				while fwd[t] == 0 and guard < 8:
-					guard += 1
-					var c := _best_ladder(R, typ, keep, lab, co, reached, R.node_xy(t))
-					var grown := -1
-					if not c.is_empty():
-						_apply(typ, w, lab, c, out)
-						grown = int(c["exit"])
-					elif int(out["carved"]) < CARVE_TOTAL:
-						# a few blocks between here and there?
-						if lab.is_empty():
-							lab = _labels(typ, w, h)
-						var k := _best_carve(R, typ, keep, lab, co, reached, PackedInt32Array())
-						if not k.is_empty():
-							_cut(typ, w, lab, k, out)
-							grown = int(k["b"])
-						else:
-							k = _best_carve(R, typ, keep, lab, co, reached, _air_dist(R, tc.y * w + tc.x))
+					in_air[a] = 1
+				# --- everything placed can be reached
+				var fwd := R.flood(PackedInt32Array([s]))
+				var reached := PackedInt32Array()
+				for a in air:
+					if fwd[a] == 1:
+						reached.append(a)
+				if debug:
+					var back0 := R.flood(PackedInt32Array([s]), true)
+					var nb := 0
+					for a in air:
+						if back0[a] == 0:
+							nb += 1
+					print("   round %d %s: air %d, reached %d, cannot return %d, notes %d, %d ms" % [round, "state %d" % mask, air.size(), reached.size(), nb, (out["notes"] as Array).size(), Time.get_ticks_msec() - t0])
+				for ti in targets.size():
+					var tc: Vector2i = targets[ti]
+					var t := R.node_below(tc.x, tc.y)
+					if t < 0 or in_air[t] == 0:
+						if open:
+							sealed[ti] = true
+						continue
+					if fwd[t] == 1:
+						continue
+					var co := R.flood(PackedInt32Array([t]), true)
+					var guard := 0
+					while fwd[t] == 0 and guard < 8:
+						guard += 1
+						var c := _best_ladder(R, typ, keep, lab, co, reached, R.node_xy(t))
+						var grown := -1
+						if not c.is_empty():
+							_apply(typ, w, lab, c, out)
+							grown = int(c["exit"])
+						elif int(out["carved"]) < CARVE_TOTAL:
+							# a few blocks between here and there?
+							if lab.is_empty():
+								lab = _labels(typ, w, h)
+							var k := _best_carve(R, typ, keep, lab, co, reached, PackedInt32Array())
 							if not k.is_empty():
 								_cut(typ, w, lab, k, out)
-								break        # what the opened crawl space leads to shows in the next round
-					if grown < 0:
-						# no single ladder joins the two: climb toward it instead
-						c = _best_ladder(R, typ, keep, lab, in_air, reached, R.node_xy(t), fwd)
-						if c.is_empty():
-							break
-						_apply(typ, w, lab, c, out)
-						grown = int(c["exit"])
-					for id in R.flood_into(fwd, PackedInt32Array([grown])):
+								grown = int(k["b"])
+							else:
+								k = _best_carve(R, typ, keep, lab, co, reached, _air_dist(R, tc.y * w + tc.x))
+								if not k.is_empty():
+									_cut(typ, w, lab, k, out)
+									break        # what the opened crawl space leads to shows in the next round
+						if grown < 0:
+							# no single ladder joins the two: climb toward it instead
+							c = _best_ladder(R, typ, keep, lab, in_air, reached, R.node_xy(t), fwd)
+							if c.is_empty():
+								break
+							_apply(typ, w, lab, c, out)
+							grown = int(c["exit"])
+						for id in R.flood_into(fwd, PackedInt32Array([grown])):
+							if id < R.n and R.st[id] != 0:
+								reached.append(id)
+					if fwd[t] == 0:
+						missed += 1
+				# (what the hero can get to in this state, as it stood when this round looked)
+				var got := PackedByteArray()
+				got.resize(targets.size())
+				for ti in targets.size():
+					var tn := R.node_below(targets[ti].x, targets[ti].y)
+					got[ti] = 1 if tn >= 0 and fwd[tn] == 1 else 0
+				var pgot := PackedByteArray()
+				pgot.resize(probes.size())
+				for pi in probes.size():
+					var pn := R.node_below(probes[pi].x, probes[pi].y)
+					pgot[pi] = 1 if pn >= 0 and fwd[pn] == 1 else 0
+				if open or mask == 0:
+					out["open" if open else "shut"] = got
+					out["probe_open" if open else "probe_shut"] = pgot
+				# --- nowhere is a trap
+				var back := R.flood(PackedInt32Array([s]), true)
+				var stuck := PackedInt32Array()
+				for a in air:
+					if back[a] == 0:
+						stuck.append(a)
+				stuck.sort()
+				var held := PackedByteArray()
+				held.resize(2 * R.n)
+				var pit := PackedByteArray()
+				pit.resize(2 * R.n)
+				var waiting: Array[PackedInt32Array] = []
+				var at := stuck.size() - 1
+				while at >= 0:
+					# the lowest place that cannot get back
+					var low := stuck[at]
+					if back[low] != 0 or held[low] != 0:
+						at -= 1
+						continue
+					# everything it can get to is stuck with it; the deepest such place is where the way out must start
+					var members := PackedInt32Array()
+					var all := R.flood_into(pit, PackedInt32Array([low]))
+					for id in all:
+						pit[id] = 0
 						if id < R.n and R.st[id] != 0:
-							reached.append(id)
-				if fwd[t] == 0:
-					missed += 1
-			# (what the hero can get to in this state, as it stood when this round looked)
-			var got := PackedByteArray()
-			got.resize(targets.size())
-			for ti in targets.size():
-				var tn := R.node_below(targets[ti].x, targets[ti].y)
-				got[ti] = 1 if tn >= 0 and fwd[tn] == 1 else 0
-			var pgot := PackedByteArray()
-			pgot.resize(probes.size())
-			for pi in probes.size():
-				var pn := R.node_below(probes[pi].x, probes[pi].y)
-				pgot[pi] = 1 if pn >= 0 and fwd[pn] == 1 else 0
-			out["open" if open else "shut"] = got
-			out["probe_open" if open else "probe_shut"] = pgot
-			# --- nowhere is a trap
-			var back := R.flood(PackedInt32Array([s]), true)
-			var stuck := PackedInt32Array()
-			for a in air:
-				if back[a] == 0:
-					stuck.append(a)
-			stuck.sort()
-			var held := PackedByteArray()
-			held.resize(2 * R.n)
-			var pit := PackedByteArray()
-			pit.resize(2 * R.n)
-			var waiting: Array[PackedInt32Array] = []
-			var at := stuck.size() - 1
-			while at >= 0:
-				# the lowest place that cannot get back
-				var low := stuck[at]
-				if back[low] != 0 or held[low] != 0:
-					at -= 1
-					continue
-				# everything it can get to is stuck with it; the deepest such place is where the way out must start
-				var members := PackedInt32Array()
-				var all := R.flood_into(pit, PackedInt32Array([low]))
-				for id in all:
-					pit[id] = 0
-					if id < R.n and R.st[id] != 0:
-						members.append(id)
-				var c2 := _best_ladder(R, typ, keep, lab, back, members, R.node_xy(low))
-				if not c2.is_empty():
-					_apply(typ, w, lab, c2, out)
-					R.flood_into(back, PackedInt32Array([int(c2["bottom"])]), true)
-					continue
-				# no ladder does it yet: come back to it when the rest is done
-				for id in members:
-					held[id] = 1
-				held[low] = 1
-				waiting.append(members)
-			var home := PackedInt32Array()
-			var step := 0
-			while not waiting.is_empty() and step < 40:
-				step += 1
-				var progress := false
-				var still: Array[PackedInt32Array] = []
+							members.append(id)
+					var c2 := _best_ladder(R, typ, keep, lab, back, members, R.node_xy(low))
+					if not c2.is_empty():
+						_apply(typ, w, lab, c2, out)
+						R.flood_into(back, PackedInt32Array([int(c2["bottom"])]), true)
+						continue
+					# no ladder does it yet: come back to it when the rest is done
+					for id in members:
+						held[id] = 1
+					held[low] = 1
+					waiting.append(members)
+				var home := PackedInt32Array()
+				var step := 0
+				while not waiting.is_empty() and step < 40:
+					step += 1
+					var progress := false
+					var still: Array[PackedInt32Array] = []
+					for members: PackedInt32Array in waiting:
+						var left := PackedInt32Array()
+						for id in members:
+							if back[id] == 0:
+								left.append(id)
+						if left.is_empty():
+							continue
+						var c3 := _best_ladder(R, typ, keep, lab, back, left, R.node_xy(left[left.size() - 1]))
+						if not c3.is_empty():
+							_apply(typ, w, lab, c3, out)
+							R.flood_into(back, PackedInt32Array([int(c3["bottom"])]), true)
+							progress = true
+						still.append(left)
+					waiting = still
+					if progress or waiting.is_empty():
+						continue
+					# ladders have done what they can: cut stone, one pit at a time
+					if int(out["carved"]) >= CARVE_TOTAL:
+						break
+					if lab.is_empty():
+						lab = _labels(typ, w, h)
+					for members: PackedInt32Array in waiting:
+						var k2 := _best_carve(R, typ, keep, lab, back, members, PackedInt32Array())
+						if k2.is_empty():
+							if home.is_empty():
+								home = _air_dist(R, start.y * w + start.x)
+							k2 = _best_carve(R, typ, keep, lab, back, members, home)
+						if not k2.is_empty():
+							_cut(typ, w, lab, k2, out)
+							if int(k2["low"]) < 0:
+								R.flood_into(back, PackedInt32Array([int(k2["a"])]), true)
+							else:
+								# the opened crawl space shows in the next round
+								for id in members:
+									back[id] = 1
+							progress = true
+							break
+					if not progress:
+						break
 				for members: PackedInt32Array in waiting:
-					var left := PackedInt32Array()
 					for id in members:
 						if back[id] == 0:
-							left.append(id)
-					if left.is_empty():
-						continue
-					var c3 := _best_ladder(R, typ, keep, lab, back, left, R.node_xy(left[left.size() - 1]))
-					if not c3.is_empty():
-						_apply(typ, w, lab, c3, out)
-						R.flood_into(back, PackedInt32Array([int(c3["bottom"])]), true)
-						progress = true
-					still.append(left)
-				waiting = still
-				if progress or waiting.is_empty():
-					continue
-				# ladders have done what they can: cut stone, one pit at a time
-				if int(out["carved"]) >= CARVE_TOTAL:
-					break
-				if lab.is_empty():
-					lab = _labels(typ, w, h)
-				for members: PackedInt32Array in waiting:
-					var k2 := _best_carve(R, typ, keep, lab, back, members, PackedInt32Array())
-					if k2.is_empty():
-						if home.is_empty():
-							home = _air_dist(R, start.y * w + start.x)
-						k2 = _best_carve(R, typ, keep, lab, back, members, home)
-					if not k2.is_empty():
-						_cut(typ, w, lab, k2, out)
-						if int(k2["low"]) < 0:
-							R.flood_into(back, PackedInt32Array([int(k2["a"])]), true)
-						else:
-							# the opened crawl space shows in the next round
-							for id in members:
-								back[id] = 1
-						progress = true
-						break
-				if not progress:
-					break
-			for members: PackedInt32Array in waiting:
-				for id in members:
-					if back[id] == 0:
-						trapped += 1
-		out["sealed"] = sealed.keys()
-		out["left"] = {"trapped": trapped, "missed": missed}
-		if int(out["added"]) + int(out["carved"]) != before:
-			continue        # look again at what the changes made of it
-		clean = trapped == 0 and missed == 0
-		break
-	if clean:
+							trapped += 1
+			out["sealed"] = sealed.keys()
+			out["left"] = {"trapped": trapped, "missed": missed}
+			if int(out["added"]) + int(out["carved"]) != before:
+				continue        # look again at what the changes made of it
+			clean = trapped == 0 and missed == 0
+			break
+		if not clean:
+			break
+		# tidying is checked against the repaired states as it goes
+		var untidy := typ.duplicate()
+		var counts := [out["ladders"], out["added"], (out["notes"] as Array).size(), (out["placed"] as Array).duplicate()]
 		_prune_twin_ladders(typ, w, h, start, targets, states, out)
 		_clear_idle_platforms(typ, w, h, start, targets, keep, states, out)
+		if between.is_empty() or phase == 1 or _proven(typ, w, h, start, targets, between):
+			break
+		# a state in between does not hold. Was it the tidying?
+		if typ != untidy:
+			for i in typ.size():
+				typ[i] = untidy[i]
+			out["ladders"] = counts[0]
+			out["added"] = counts[1]
+			out["cleared"] = 0
+			(out["notes"] as Array).resize(int(counts[2]))
+			out["placed"] = counts[3]
+			if _proven(typ, w, h, start, targets, between):
+				(out["notes"] as Array).append("tidying undone: a lock state in between needs what it took out")
+				break
+		states = states + between        # it leaves a trap or locks something away: repair it too
+		(out["notes"] as Array).append("a lock state in between needed repair")
 	if not gated:
 		out["shut"] = out["open"]
 		out["probe_shut"] = out["probe_open"]
@@ -237,8 +272,8 @@ static func run(cells: PackedByteArray, w: int, h: int, start: Vector2i, targets
 
 ## The whole guarantee, checked on the cells as they are: nowhere a trap, everything placed within reach.
 static func _proven(typ: PackedByteArray, w: int, h: int, start: Vector2i, targets: Array, states: Array) -> bool:
-	for open: bool in states:
-		var R := Reach.of(typ, w, h, open)
+	for mask: int in states:
+		var R := Reach.of_state(typ, w, h, mask)
 		var s := R.node_below(start.x, start.y)
 		if s < 0:
 			return false
@@ -395,6 +430,14 @@ static func _best_ladder(R: Reach, typ: PackedByteArray, keep: Dictionary, lab: 
 					if R.st[g] != 0 and dst[g] == 1 and not (use_avoid and avoid[g] == 1):
 						exit = g
 						break
+			elif height >= 2 and typ[above] >= Level.BREAK and R.blk[above] == 0 and R.blk[above - w] == 0 and R.blk[above - 2 * w] == 0:
+				# under a floor that is broken away in this state (a ladder cannot stand in it): the top rung
+				# ends one step below the floor beside the hole
+				for d: int in [-1, 1]:
+					var g := above + d
+					if R.st[g] != 0 and dst[g] == 1 and not (use_avoid and avoid[g] == 1):
+						exit = g
+						break
 			if exit >= 0:
 				var cost := float(height) + (0.0 if walled * 2 >= height else 2.5) + (1.5 if R.st[b] == 2 else 0.0)
 				cost += 0.002 * float(absi(x - near.x) + absi(y - near.y))
@@ -510,7 +553,7 @@ static func _labels(typ: PackedByteArray, w: int, h: int) -> PackedInt32Array:
 	var queue := PackedInt32Array()
 	for s0 in n:
 		var c0 := typ[s0]
-		if lab[s0] != 0 or c0 == Level.SOLID or c0 == Level.INVIS or c0 == Level.BREAK or c0 == Level.DOOR:
+		if lab[s0] != 0 or c0 == Level.SOLID or c0 == Level.INVIS or c0 >= Level.BREAK:
 			continue
 		next += 1
 		lab[s0] = next
@@ -525,7 +568,7 @@ static func _labels(typ: PackedByteArray, w: int, h: int) -> PackedInt32Array:
 				if j < 0 or j >= n or lab[j] != 0 or (j == i - 1 and x == 0) or (j == i + 1 and x == w - 1):
 					continue
 				var c := typ[j]
-				if c == Level.SOLID or c == Level.INVIS or c == Level.BREAK or c == Level.DOOR:
+				if c == Level.SOLID or c == Level.INVIS or c >= Level.BREAK:
 					continue
 				lab[j] = next
 				queue.append(j)

@@ -12,6 +12,8 @@ Godot 4.8 project, GDScript only, GL Compatibility renderer. See `README.md` for
 - `tools/all.sh [--quick]` — the regression suite.
 - `tools/t.sh reach --seeds=6` proves generated areas; `--only=biome/recipe/seed --tries=1 --notes=1 --dump=1`
   shows what the first attempt of one area looked like (`out/reach_*.txt`: `!` cannot get back, `?` out of reach).
+  `--objects=1` adds every combination of single locks. `tools/t.sh locks --show=1` is the hand-made case for
+  half-open lock states.
 - `T=900 tools/t.sh traverse --combos=7 --seeds=2 --all=1 --map=1` plays every promised move with the real
   hero; `--only=... --from=x,y --trace=1` prints one move tick by tick.
 - Graphical runs need `xvfb-run` and `--rendering-driver opengl3` (both handled by `t.sh --gfx`).
@@ -26,6 +28,9 @@ Godot 4.8 project, GDScript only, GL Compatibility renderer. See `README.md` for
   make, `src/gen/mend.gd` adds ladders and cuts a few blocks). A new kind of move or obstacle belongs in
   both the model and `src/dev/pilot.gd`, and `tests/traverse.gd` must stay at zero failed moves. When the
   bot fails a move, first ask whether a person would fail it too: then the model promised too much.
+- Lock states are masks of lock kinds (`Reach.BREAKS | Reach.KEYS | Reach.SEALS`); Mend proves all of them.
+  `Stage.shut_cells` marks doors that take an ability as `Reach.SEAL` (8), a cell value only Reach and Mend
+  read. A new kind of lock needs its own bit there and a case in `tests/locks.gd`.
 - Scenes are built in code (`main.tscn` only holds `src/main.gd`). Autoloads: `Inp`, `Sfx`, `G`.
 - Everything visual is drawn by code or shaders. Characters and props that have no normal map use
   `LevelView.soft_mat(gain)` so lamps do not wash them out. The hero is on light layer 2: lit by world

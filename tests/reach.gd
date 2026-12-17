@@ -5,6 +5,7 @@ extends RefCounted
 ##   - a way on can be reached.
 ## Stage.generate has already repaired the level (Mend); this looks at the result with a fresh analysis.
 ## Args: --seeds=3  --only=biome/recipe/seed  --dump=1 (out/reach_*.txt)  --notes=1  --why=x,y;x,y  --doors=1  --kinds=1
+##       --objects=1 (every combination of single locks, hidden walls and breakable floors: slow)
 
 func run(h) -> void:
 	var n_seeds := int(h.args.get("seeds", "3"))
@@ -22,6 +23,10 @@ func run(h) -> void:
 	var cuts := 0
 	var skipped := 0
 	var far_total := 0
+	var between_bad := 0
+	var between_states := 0
+	var object_states := 0
+	var object_bad := 0
 	var cleared := 0
 	var far_kinds := {}
 	var far_runs_total := 0
@@ -129,6 +134,83 @@ func run(h) -> void:
 				line += "  [%s] %d ms, %d moves, air %d, trapped %d cells in %d runs, missed %s" % ["open" if open else "shut", R.ms, R.e_from.size(), air.size(), bad, bad_runs.size(), missed]
 				if open and h.args.has("kinds"):
 					line += " %s" % kinds
+			# the states in between: floors and hidden walls broken with the doors shut; keys used with the seals shut
+			var kinds_here := 0
+			for c in cells:
+				if c >= Level.BREAK:
+					kinds_here |= Reach.BREAKS if c == Level.BREAK else (Reach.KEYS if c == Level.DOOR else Reach.SEALS)
+			var seen_masks := {0: true, kinds_here: true}
+			for m0 in range(1, Reach.OPEN_ALL):
+				var mask: int = m0 & kinds_here
+				if seen_masks.has(mask):
+					continue
+				seen_masks[mask] = true
+				between_states += 1
+				var Rm := Reach.of_state(cells, L.w, L.h, mask)
+				var sm := -1
+				for m: Dictionary in markers:
+					if m["type"] == "Start":
+						sm = Rm.node_below(int(m["x"]), int(m["y"]))
+				if sm < 0:
+					continue
+				var scm := Rm.node_xy(sm)
+				var back_m := Rm.flood(PackedInt32Array([sm]), true)
+				var fwd_m := Rm.flood(PackedInt32Array([sm]), false)
+				var in_air := {}
+				var bad_m := 0
+				for a in Rm.air_nodes(scm.x, scm.y - 1):
+					in_air[a] = true
+					if back_m[a] == 0:
+						bad_m += 1
+				var missed_m := 0
+				for mi in markers.size():
+					var m: Dictionary = markers[mi]
+					if m["type"] in ["Spikes", "BreakableFloor", "Start"] or (fix["skip"] as Dictionary).has(mi):
+						continue
+					var t := Rm.node_below(int(m["x"]), int(m["y"]))
+					if t >= 0 and in_air.has(t) and fwd_m[t] == 0:
+						missed_m += 1
+				between_bad += bad_m + missed_m
+				if bad_m + missed_m > 0:
+					line += "  [state %d] trapped %d, out of reach %d" % [mask, bad_m, missed_m]
+			if h.args.has("objects"):
+				# every lock, hidden wall and breakable floor on its own: all the ways some can be open and the rest shut
+				var objs: Array = []
+				var names: Array = []
+				for mi: int in pf["gates"]:
+					objs.append(pf["gates"][mi])
+					names.append(String(markers[mi]["type"]))
+				for m: Dictionary in markers:
+					if m["type"] == "BreakableFloor":
+						var fc: Array = []
+						for fy in range(int(m["y"]), int(m["y"]) + int(m.get("h", 1))):
+							for fx in range(int(m["x"]), int(m["x"]) + int(m.get("w", 1))):
+								if L.cells[fy * L.w + fx] == Level.BREAK:
+									fc.append(Vector2i(fx, fy))
+						objs.append(fc)
+						names.append("BreakableFloor")
+				var o_start := Vector2i(-1, -1)
+				var o_targets: Array = []
+				for mi in markers.size():
+					var m: Dictionary = markers[mi]
+					if m["type"] == "Start":
+						o_start = Vector2i(int(m["x"]), int(m["y"]))
+					elif not (m["type"] in ["Spikes", "BreakableFloor"]) and not (fix["skip"] as Dictionary).has(mi):
+						o_targets.append(Vector2i(int(m["x"]), int(m["y"])))
+				if objs.size() >= 2 and objs.size() <= 6:
+					for sub in range(1, (1 << objs.size()) - 1):
+						var cs := L.cells.duplicate()
+						var open_names: Array = []
+						for oi in objs.size():
+							var is_open := sub & (1 << oi) != 0
+							if is_open:
+								open_names.append(names[oi])
+							for c: Vector2i in objs[oi]:
+								cs[c.y * L.w + c.x] = Level.AIR if is_open else Level.DOOR
+						object_states += 1
+						if not Mend._proven(cs, L.w, L.h, o_start, o_targets, [0]):
+							object_bad += 1
+							line += "\n    NOT PROVEN with only these open: %s" % [open_names]
 			var has_exit := false
 			for m: Dictionary in markers:
 				if m["type"] == "ExitDoor":
@@ -206,3 +288,6 @@ func run(h) -> void:
 	h.expect("nowhere can the hero be trapped", trapped_total == 0)
 	h.expect("everything placed can be reached", missed_total == 0)
 	h.expect("a way on can always be reached", no_way_on == 0)
+	h.expect("the same holds in the %d lock states in between (%d faults)" % [between_states, between_bad], between_bad == 0)
+	if h.args.has("objects"):
+		print("every lock, hidden wall and breakable floor taken singly: %d combinations, %d not proven" % [object_states, object_bad])

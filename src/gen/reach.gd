@@ -25,6 +25,12 @@ const LFALL := 12     # ladder -> let go, straight down (own column or the next)
 const LEAP := 13      # ladder -> jump off sideways onto a floor two or three cells away, level with the feet
 const KIND_NAMES := ["", "walk", "fall", "drop", "jump", "roll", "grab", "climb", "top", "down", "foot", "side", "let go", "leap"]
 
+const SEAL := 8       # cell type, input only: a door that takes an ability the player may never have
+const BREAKS := 1     # lock kinds a state can have open
+const KEYS := 2
+const SEALS := 4
+const OPEN_ALL := 7
+
 const DY_MIN := -5
 const DY_MAX := 8
 const DX_MAX := 9
@@ -90,7 +96,8 @@ const ROLL_MAX := 14          # longest low passage
 var w := 0
 var h := 0
 var n := 0                     # cells; a ladder node is n + cell
-var open_state := false
+var open_state := false       # every lock open
+var state := 0                # which kinds of lock are open: BREAKS | KEYS | SEALS
 var typ := PackedByteArray()   # Level cell types, with doors and breakables taken out in the open state
 var blk := PackedByteArray()   # blocks a standing body
 var rblk := PackedByteArray()  # blocks a rolling body
@@ -118,12 +125,18 @@ var ms := 0
 
 ## `cells` are Level cell types. open: locks, hidden walls and breakable floors are gone; otherwise they stand.
 static func of(cells: PackedByteArray, w_: int, h_: int, open: bool) -> Reach:
+	return of_state(cells, w_, h_, OPEN_ALL if open else 0)
+
+## The same for one state of the locks: `mask` says which kinds are open (BREAKS: breakable floors and hidden
+## walls, KEYS: key doors, SEALS: doors that take an ability, given as SEAL cells).
+static func of_state(cells: PackedByteArray, w_: int, h_: int, mask: int) -> Reach:
 	var r := Reach.new()
 	var t0 := Time.get_ticks_msec()
 	r.w = w_
 	r.h = h_
 	r.n = w_ * h_
-	r.open_state = open
+	r.state = mask
+	r.open_state = mask == OPEN_ALL
 	r._tables()
 	r._classify(cells)
 	r._edges(0, 0, w_, h_)
@@ -158,8 +171,11 @@ func _classify(cells: PackedByteArray) -> void:
 	prv.resize(n)
 	for i in n:
 		var c := typ[i]
-		if open_state and (c == Level.BREAK or c == Level.DOOR):
-			c = Level.AIR
+		if c >= Level.BREAK:
+			if (c == Level.BREAK and state & BREAKS != 0) or (c == Level.DOOR and state & KEYS != 0) or (c == SEAL and state & SEALS != 0):
+				c = Level.AIR
+			elif c == SEAL:
+				c = Level.DOOR        # (from here on a seal is a door like any other)
 			typ[i] = c
 		var hard := c == Level.SOLID or c == Level.INVIS or c == Level.BREAK or c == Level.DOOR
 		rblk[i] = 1 if hard else 0
