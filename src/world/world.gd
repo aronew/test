@@ -98,7 +98,7 @@ func spawn_hero(at: Vector2) -> Hero:
 	hero.pounded.connect(_on_pound)
 	cam = hero.p * K.CELL + Vector2(0, -24)
 	if hero_light == null:
-		hero_light = lview.add_light(hero.position, 150.0, 0.55, lview.biome["hero_light"], true)
+		hero_light = lview.add_light(hero.position, 190.0, 0.7, lview.biome["hero_light"], true)
 	return hero
 
 func add_ent(e: Node, layer: Node2D = null) -> void:
@@ -347,6 +347,12 @@ func _step() -> void:
 				e.queue_free()
 			ents.remove_at(i)
 			continue
+		# far-away creatures with no quarry and far-away loot stand still: nobody can see them
+		if hero and (absf(e.p.x - hero.p.x) > 38.0 or absf(e.p.y - hero.p.y) > 24.0):
+			if (e is Mob and e.target == null and e.st == Mob.St.IDLE and not e.boss) or e is Pickup:
+				e.pp = e.p
+				i += 1
+				continue
 		e.tick()
 		i += 1
 	lview.refresh()
@@ -374,6 +380,7 @@ func _process(d: float) -> void:
 	for e in ents:
 		if is_instance_valid(e):
 			e.position = e.render_pos(f).round()
+			e.visible = on_screen(e.position, 110.0)
 	_update_camera(d, f)
 
 func _update_camera(d: float, f: float) -> void:

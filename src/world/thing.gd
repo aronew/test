@@ -45,6 +45,8 @@ func _sprite(prop: String, variant: int = 0, z: int = 0) -> Dictionary:
 		var m := CanvasItemMaterial.new()
 		m.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 		sprite.material = m
+	else:
+		sprite.material = LevelView.soft_mat(0.5)
 	return pr
 
 func _glow() -> void:
@@ -63,12 +65,12 @@ func _build() -> void:
 			_sprite("sconce")
 			_glow()
 			z_index = -30
-			light = world.lview.add_light(position + Vector2(0, -6), 210.0, 1.9, world.lview.biome["light"], true, true)
+			light = world.lview.add_light(position + Vector2(0, -6), 250.0, 2.0, world.lview.biome["light"], true, true)
 		"brazier":
 			_sprite("brazier")
 			_glow()
 			z_index = -5
-			light = world.lview.add_light(position + Vector2(0, -22), 230.0, 2.0, world.lview.biome["light"], true, true)
+			light = world.lview.add_light(position + Vector2(0, -22), 270.0, 2.1, world.lview.biome["light"], true, true)
 		"chest", "chest_paid", "chest_cursed":
 			_sprite(kind)
 			_glow()

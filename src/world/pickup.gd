@@ -130,6 +130,7 @@ func _collect(h: Hero) -> void:
 var _glow: Node2D
 
 func _ready() -> void:
+	material = LevelView.soft_mat(0.4)
 	_glow = Node2D.new()
 	var m := CanvasItemMaterial.new()
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD

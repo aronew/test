@@ -98,6 +98,7 @@ var j_fb: Vector2
 var _cmds: Array = []
 
 func _init() -> void:
+	material = LevelView.soft_mat(0.34)
 	glow = Node2D.new()
 	var m := CanvasItemMaterial.new()
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
@@ -150,6 +151,8 @@ func solve() -> void:
 	xf = Transform2D(0.0, pose.sq, 0.0, Vector2.ZERO) * Transform2D(0.0, pivot) * Transform2D(pose.roll, Vector2.ZERO) * Transform2D(0.0, -pivot)
 
 func _process(d: float) -> void:
+	if not is_visible_in_tree():
+		return
 	_acc = minf(_acc + d, 0.1)
 	while _acc >= 1.0 / 60.0:
 		_acc -= 1.0 / 60.0

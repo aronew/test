@@ -126,6 +126,7 @@ func load_stage(id: String, rest_to: String = "", after: Callable = Callable()) 
 	screens.loading_title = String(area["title"])
 	screens.loading_sub = String(area.get("sub", ""))
 	main.fade_to = 1.0
+	var t0 := Time.get_ticks_msec()
 	while main.fade < 0.999:
 		await get_tree().process_frame
 	world.paused = true
@@ -161,7 +162,10 @@ func load_stage(id: String, rest_to: String = "", after: Callable = Callable()) 
 	if after.is_valid():
 		after.call()
 		return
-	_enter_play(true)
+	while Time.get_ticks_msec() - t0 < 1500 and not Inp.virtual:
+		await get_tree().process_frame
+	Sfx.play("title_card", -4.0)
+	_enter_play(false)
 
 func _enter_play(show_card: bool) -> void:
 	state = S.PLAY
@@ -173,6 +177,8 @@ func _enter_play(show_card: bool) -> void:
 	if show_card:
 		hud.card(String(area["title"]), String(area.get("sub", "")))
 		Sfx.play("title_card", -4.0)
+	else:
+		hud.card_t = 99.0
 
 # ------------------------------------------------------------------ title / new run
 func to_title() -> void:

@@ -236,8 +236,8 @@ def s_swing(r):
     n = secs(d)
     sing = sine(env(n, [(0, 3300), (d, 2900)]), n) * env(n, [(0, 0), (0.03, 1), (d, 0)])
     return mix(d,
-               (whoosh(d, r, [(0, 900), (0.055, 4600), (0.11, 2600), (d, 1500)], [(0, 0.35), (0.035, 1.0), (0.075, 0.55), (d, 0.0)], q=1.7), 0, 1.0),
-               (whoosh(d, r, [(0, 2400), (0.05, 8500), (d, 4200)], [(0, 0.2), (0.04, 0.7), (0.08, 0.3), (d, 0)], q=1.0), 0, 0.45),
+               (whoosh(d, r, [(0, 800), (0.055, 4600), (0.11, 2200), (d, 1000)], [(0, 0.35), (0.035, 1.0), (0.075, 0.55), (d, 0.0)], q=1.7), 0, 1.0),
+               (whoosh(d, r, [(0, 2000), (0.05, 8500), (d, 1800)], [(0, 0.2), (0.04, 0.7), (0.08, 0.3), (d, 0)], q=1.0), 0, 0.45),
                (sing, 0, 0.012))
 
 
@@ -252,25 +252,26 @@ def s_swing_heavy(r):
                (low, 0, 0.8))
 
 
-def _hit_core(r, d, f0, f1, tdec, body_hi):
+def _hit_core(r, d, f0, f1, tdec, body_hi, low=0.42):
     n = secs(d)
     return mix(d,
-               (nburst(0.004, r, 2500, 11000, 0.0001, 0.003), 0, 0.9),
-               (nburst(0.12, r, 250, body_hi, 0.0004, 0.055), 0, 1.0),
-               (nrm(bp(r.standard_normal(n), 850.0, 1.5)) * perc(n, 0.0005, 0.03), 0, 0.35),
-               (thump(d, f0, f1, 0.016, tdec, harm=0.25), 0, 0.75))
+               (nburst(0.004, r, 2500, 11000, 0.0001, 0.003), 0, 1.0),
+               (nburst(0.12, r, 280, body_hi, 0.0004, 0.055), 0, 1.5),
+               (nrm(bp(r.standard_normal(n), 1100.0, 1.2)) * perc(n, 0.0005, 0.028), 0, 0.55),
+               (nburst(0.05, r, 2000, 7000, 0.0003, 0.022), 0, 0.6),
+               (thump(d, f0, f1, 0.016, tdec, harm=0.25), 0, low))
 
 
 def s_hit(r):
-    return sat(nrm(_hit_core(r, 0.15, 190, 58, 0.085, 2600.0)) * 1.1, 1.7)
+    return sat(nrm(_hit_core(r, 0.15, 190, 62, 0.085, 3000.0)) * 1.1, 1.7)
 
 
 def s_hit_crit(r):
     d = 0.26
-    core = sat(nrm(_hit_core(r, d, 150, 42, 0.17, 2000.0)) * 1.15, 1.9)
+    core = sat(nrm(_hit_core(r, d, 150, 46, 0.16, 2400.0, 0.5)) * 1.15, 1.9)
     sl = modal(secs(d), [2150, 3420, 4760, 6310, 7900], [1, .8, .6, .4, .25], [.13, .11, .09, .07, .055], r, detune=5, beat=9)
     sn = whoosh(0.12, r, [(0, 9000), (0.1, 2800)], [(0, 1), (0.02, 0.7), (0.12, 0)], q=2.5)
-    return mix(d, (core, 0, 1.0), (sl, 0, 0.16), (sn, 0, 0.55))
+    return mix(d, (core, 0, 1.0), (sl, 0, 0.3), (sn, 0, 0.7))
 
 
 def s_kill(r):
@@ -283,8 +284,8 @@ def s_kill(r):
         k = secs(0.045)
         f = r.uniform(1300, 2600)
         place(bl, sine(env(k, [(0, f), (0.045, f * 1.3)], log=True), k) * hann_bump(k), secs(t0), r.uniform(0.5, 1.0))
-    core = sat(nrm(mix(0.25, (nburst(0.004, r, 2500, 11000, 0.0001, 0.003), 0, 0.8), (cr, 0, 1.0), (thump(0.2, 160, 48, 0.02, 0.11), 0, 0.8))) * 1.1, 1.8)
-    return mix(d, (core, 0, 1.0), (dis, 0.03, 0.5), (bl, 0, 0.05))
+    core = sat(nrm(mix(0.25, (nburst(0.004, r, 2500, 11000, 0.0001, 0.003), 0, 0.8), (cr, 0, 1.6), (nburst(0.05, r, 2000, 7000, 0.0003, 0.025), 0, 0.5), (thump(0.2, 160, 52, 0.02, 0.1), 0, 0.42))) * 1.1, 1.8)
+    return mix(d, (core, 0, 1.0), (dis, 0.03, 0.8), (bl, 0, 0.07))
 
 
 def s_hurt(r):
@@ -342,10 +343,11 @@ def s_arrow_wall(r):
     n = secs(d)
     t = np.arange(n) / SR
     buzz = np.sin(TAU * 780 * t) * (0.5 + 0.5 * np.sin(TAU * 85 * t)) * perc(n, 0.002, 0.07)
-    return mix(d,
-               (modal(n, [330, 540, 910, 1450], [1, .8, .5, .3], [.04, .035, .025, .018], r, detune=10), 0, 0.7),
-               (nburst(0.005, r, 2000, 9000, 0.0002, 0.003), 0, 0.7),
-               (nburst(0.05, r, 100, 800, 0.0004, 0.025), 0, 0.9), (buzz, 0.002, 0.12))
+    x = mix(d,
+            (modal(n, [330, 540, 910, 1450], [1, .8, .5, .3], [.04, .035, .025, .018], r, detune=10), 0, 0.7),
+            (nburst(0.005, r, 2000, 9000, 0.0002, 0.003), 0, 0.6),
+            (nburst(0.05, r, 100, 800, 0.0004, 0.025), 0, 0.9), (thump(0.05, 190, 110, 0.01, 0.03), 0, 0.3), (buzz, 0.002, 0.12))
+    return sat(nrm(x) * 1.4, 1.8)
 
 
 def s_throw(r):
@@ -361,9 +363,9 @@ def s_explode(r):
     n = secs(d)
     roar = svf(noise(n, r, "pink"), env(n, [(0, 5000), (0.08, 2500), (0.5, 500), (d, 180)], log=True), 0.8, "lp")
     roar = nrm(roar) * env(n, [(0, 1), (0.05, 0.9), (0.3, 0.45), (d, 0)]) * (1 + 0.5 * nrm(lp(r.standard_normal(n), 40.0)))
-    x = mix(d, (nburst(0.02, r, 600, 11000, 0.0002, 0.012), 0, 0.9), (roar, 0, 1.0),
-            (thump(d, 95, 34, 0.06, 0.5, harm=0.3), 0, 1.0), (nburst(0.15, r, 150, 1200, 0.0005, 0.08), 0, 0.8))
-    x = sat(nrm(x) * 1.5, 2.0) + 0.12 * grains(d, r, 26, g_spark, 0.05, 0.7, 1.3)
+    x = mix(d, (nburst(0.02, r, 600, 11000, 0.0002, 0.012), 0, 1.0), (roar, 0, 1.5),
+            (thump(d, 110, 44, 0.06, 0.45, harm=0.35), 0, 0.6), (nburst(0.15, r, 150, 1400, 0.0005, 0.08), 0, 1.0))
+    x = sat(nrm(x) * 1.5, 2.0) + 0.16 * grains(d, r, 26, g_spark, 0.05, 0.7, 1.3)
     return room(x, 0.5, 0.15, tail=False)
 
 
@@ -385,7 +387,7 @@ def s_blink(r):
     ts = 0.19
     n = secs(ts)
     t = np.arange(n) / SR
-    sw = np.exp((t - ts) / 0.05)
+    sw = np.exp((t - ts) / 0.075)
     tone = shimmer(ts, r, [880, 1320, 1778, 2640], glide=1.25, t60=1e9, a=0.001, trem=0.3, rate=(18, 30)) * sw
     nzs = whoosh(ts, r, [(0, 800), (ts, 4200)], [(0, 1), (ts, 1)], q=1.4) * sw
     k = secs(0.06)
@@ -408,9 +410,10 @@ def s_thorns(r):
 def s_pound(r):
     d = 0.52
     n = secs(d)
-    core = mix(d, (thump(d, 82, 31, 0.05, 0.3, harm=0.35), 0, 1.0), (nburst(0.06, r, 150, 2500, 0.0003, 0.035), 0, 1.3),
-               (nburst(0.004, r, 2000, 9000, 0.0001, 0.003), 0, 0.7), (nz(n, r, None, 90.0) * decay(n, 0.25), 0, 0.5))
-    x = sat(nrm(core) * 1.6, 2.2) + 0.3 * grains(d, r, 24, g_rock(250, 1800), 0.04, 0.45, 1.3)
+    core = mix(d, (thump(d, 98, 44, 0.05, 0.28, harm=0.4), 0, 0.7), (nburst(0.07, r, 150, 3500, 0.0003, 0.04), 0, 1.8),
+               (nburst(0.14, r, 180, 900, 0.0005, 0.08), 0, 1.0),
+               (nburst(0.004, r, 2000, 9000, 0.0001, 0.003), 0, 0.8), (nz(n, r, 45.0, 110.0) * decay(n, 0.25), 0, 0.3))
+    x = sat(nrm(core) * 1.6, 2.2) + 0.7 * grains(d, r, 26, g_rock(250, 1800), 0.04, 0.45, 1.3)
     return room(x, 0.35, 0.12, tail=False)
 
 
@@ -445,8 +448,8 @@ def s_empty(r):
 
     def knock(f):
         k = secs(0.06)
-        return thump(0.06, f * 1.3, f * 0.85, 0.01, 0.035) + 0.35 * lp(square(f, k), 600.0) * perc(k, 0.0005, 0.03)
-    return lp(mix(d, (knock(140.0), 0, 1.0), (knock(105.0), 0.055, 0.8), (nburst(0.003, r, 800, 4000, 0.0002, 0.002), 0, 0.4)), 2500.0)
+        return 0.7 * thump(0.06, f * 1.3, f * 0.85, 0.01, 0.035) + 0.6 * lp(square(f, k), 1100.0) * perc(k, 0.0005, 0.03)
+    return lp(mix(d, (knock(140.0), 0, 1.0), (knock(105.0), 0.055, 0.8), (nburst(0.003, r, 800, 4000, 0.0002, 0.002), 0, 0.5)), 3000.0)
 
 
 # --------------------------------------------------------------------------- enemies
@@ -514,7 +517,7 @@ def s_dive(r):
 
 def s_thud(r):
     d = 0.26
-    x = mix(d, (thump(d, 105, 44, 0.025, 0.16, harm=0.3), 0, 1.0), (nburst(0.1, r, 70, 500, 0.0005, 0.06), 0, 1.2),
+    x = mix(d, (thump(d, 110, 50, 0.025, 0.15, harm=0.35), 0, 0.6), (nburst(0.1, r, 70, 500, 0.0005, 0.06), 0, 1.0), (nburst(0.08, r, 250, 1500, 0.0005, 0.04), 0, 1.2),
             (modal(secs(0.12), [180, 290], [.6, .4], [.08, .06]), 0, 0.5),
             (nburst(0.03, r, 1200, 5000, 0.001, 0.02), 0, 0.35), (nburst(0.02, r, 1200, 5000, 0.001, 0.012), 0.06, 0.12))
     return sat(nrm(x) * 1.3, 1.8)
@@ -532,30 +535,30 @@ def s_breach(r):
     d = 0.42
     n = secs(0.4)
     drop = (sine(env(n, [(0, 210), (0.3, 42), (0.4, 40)], log=True), n)) * perc(n, 0.002, 0.3)
-    core = mix(d, (nburst(0.03, r, 500, 11000, 0.0002, 0.02), 0, 1.0), (nburst(0.1, r, 200, 2500, 0.0004, 0.05), 0, 0.8),
-               (drop, 0, 0.8), (modal(secs(0.2), [640, 1030, 1690], [1, .7, .5], [.12, .1, .08], r, detune=10, beat=12), 0, 0.3))
-    return sat(nrm(core) * 1.4, 2.0) + 0.3 * grains(d, r, 26, g_shard(1800, 8500), 0.0, 0.28, 1.6)
+    core = mix(d, (nburst(0.03, r, 500, 11000, 0.0002, 0.02), 0, 1.2), (nburst(0.1, r, 250, 3000, 0.0004, 0.05), 0, 1.5),
+               (drop, 0, 0.4), (modal(secs(0.2), [640, 1030, 1690], [1, .7, .5], [.12, .1, .08], r, detune=10, beat=12), 0, 0.45))
+    return sat(nrm(core) * 1.4, 2.0) + 0.5 * grains(d, r, 26, g_shard(1800, 8500), 0.0, 0.28, 1.6)
 
 
 def s_enrage(r):
     d = 1.03
     n = secs(d)
-    f = env(n, [(0, 43), (0.7, 66), (0.85, 72), (d, 60)], log=True) * (1 + 0.015 * nrm(lp(r.standard_normal(n), 30.0)))
-    src = saw(f, n) + saw(f * 1.009, n, 0.3) + saw(f * 0.994, n, 0.7) + 0.8 * saw(f * 2.003, n, 0.2) + 0.7 * square(f * 0.5, n)
+    f = env(n, [(0, 52), (0.7, 80), (0.85, 87), (d, 72)], log=True) * (1 + 0.015 * nrm(lp(r.standard_normal(n), 30.0)))
+    src = saw(f, n) + saw(f * 1.009, n, 0.3) + saw(f * 0.994, n, 0.7) + 0.8 * saw(f * 2.003, n, 0.2) + 0.3 * square(f * 0.5, n)
     src *= 1 + 0.5 * sine(env(n, [(0, 22), (d, 34)]), n)
     formed = (svf(src, env(n, [(0, 380), (0.75, 820), (d, 600)], log=True), 3.5, "bp")
               + 0.6 * svf(src, env(n, [(0, 900), (0.75, 1700), (d, 1200)], log=True), 4.0, "bp") + 0.5 * lp(src, 220.0))
     roar = sat_os(nrm(formed) * 4.0, 1.0)
     nzr = svf(noise(n, r, "pink"), env(n, [(0, 400), (0.75, 2600), (d, 1200)], log=True), 0.8, "lp") * (1 + 0.6 * nrm(lp(r.standard_normal(n), 45.0)))
     e = env(n, [(0, 0.12), (0.2, 0.3), (0.72, 1.0), (0.88, 0.75), (d, 0.0)], 1.3)
-    x = (roar * 0.9 + nrm(nzr) * 0.45 + 0.5 * sine(f, n)) * e
+    x = (roar * 0.9 + nrm(nzr) * 0.55 + 0.25 * sine(f, n)) * e
     return room(sat(x, 1.3), 0.5, 0.12, tail=False)
 
 
 def s_bell(r):
     d = 2.56
     n = secs(d)
-    b = bronze_bell(146.83, d, r, t60=4.6, strike=0.6, beat=0.8)
+    b = bronze_bell(146.83, d, r, t60=4.6, bright=2.6, strike=0.7, beat=0.8)
     b = sat(nrm(b) * 0.9, 1.2) * env(n, [(0, 1), (1.7, 1), (d, 0)], 1.0) ** 2
     return room(b, 1.2, 0.1, tail=False)
 
@@ -566,16 +569,16 @@ def s_quake(r):
     rum = svf(noise(n, r, "brown"), env(n, [(0, 70), (0.25, 190), (d, 60)], log=True), 1.2, "bp")
     e = env(n, [(0, 0.5), (0.06, 1.0), (0.3, 0.7), (d, 0)], 1.2)
     am = 1 + 0.6 * sine(env(n, [(0, 24), (d, 15)]), n)
-    x = (nrm(rum) + 0.8 * nz(n, r, None, 110.0)) * am * e + 0.5 * sine(env(n, [(0, 58), (d, 36)], log=True), n) * e
-    x += whoosh(d, r, [(0, 300), (0.2, 900), (d, 250)], [(0, 0.4), (0.1, 1), (d, 0)], q=0.9, color="pink") * 1.2
-    return sat(nrm(x) * 1.4, 1.8) + 0.25 * grains(d, r, 18, g_rock(250, 1500), 0.03, 0.5, 1.2)
+    x = (nrm(rum) + 0.6 * nz(n, r, 45.0, 130.0)) * am * e + 0.25 * sine(env(n, [(0, 66), (d, 44)], log=True), n) * e
+    x += whoosh(d, r, [(0, 300), (0.2, 900), (d, 250)], [(0, 0.4), (0.1, 1), (d, 0)], q=0.9, color="pink") * 2.0
+    return sat(nrm(x) * 1.4, 1.8) + 0.4 * grains(d, r, 18, g_rock(250, 1500), 0.03, 0.5, 1.2)
 
 
 def s_boss_die(r):
     d = 2.56
     n = secs(d)
-    burst = mix(1.3, (nburst(0.04, r, 300, 10000, 0.0002, 0.025), 0, 1.0), (thump(1.2, 90, 30, 0.08, 0.9, harm=0.3), 0, 1.0),
-                (nburst(0.3, r, 120, 2000, 0.0005, 0.15), 0, 0.9))
+    burst = mix(1.3, (nburst(0.04, r, 300, 10000, 0.0002, 0.025), 0, 1.0), (thump(1.2, 100, 42, 0.08, 0.8, harm=0.35), 0, 0.6),
+                (nburst(0.3, r, 120, 2500, 0.0005, 0.15), 0, 1.3))
     bells = np.zeros(n)
     for i, (t0, f0) in enumerate(((0.0, 392.0), (0.18, 311.1), (0.42, 261.6), (0.75, 196.0), (1.1, 146.8))):
         k = n - secs(t0)
@@ -587,9 +590,9 @@ def s_boss_die(r):
         kb = secs(0.03)
         v[:kb] += 0.8 * nz(kb, r, f0 * 3, 9000.0) * decay(kb, 0.02)
         place(bells, v * perc(k, 0.001, 1e9), secs(t0), 0.9 - 0.08 * i)
-    rumble = nz(n, r, None, 140.0, "brown") * env(n, [(0, .6), (.3, 1), (1.5, .6), (d, 0)]) * (1 + 0.5 * sine(17.0, n))
+    rumble = nz(n, r, 45.0, 180.0) * env(n, [(0, .6), (.3, 1), (1.5, .6), (d, 0)]) * (1 + 0.5 * sine(17.0, n))
     deb = grains(d, r, 40, g_rock(200, 1600), 0.1, 2.0, 1.2) + 0.5 * grains(d, r, 20, g_shard(1500, 6000), 0.05, 1.6, 1.3)
-    x = mix(d, (sat(nrm(burst) * 1.5, 2.0), 0, 1.0), (bells, 0, 0.18), (rumble, 0, 0.9), (deb, 0, 0.22))
+    x = mix(d, (sat(nrm(burst) * 1.5, 2.0), 0, 1.0), (bells, 0, 0.3), (rumble, 0, 0.5), (deb, 0, 0.35))
     return room(x * env(n, [(0, 1), (1.8, 1), (d, 0)]), 0.9, 0.18, tail=False)
 
 
@@ -666,7 +669,7 @@ def s_chest(r):
            (nburst(0.3, r, 6000, 11000, 0.08, 0.2), 0.3, 0.05)]
     for i, f in enumerate((1568, 1976, 2349, 2794, 3136, 3951)):
         lay.append((ping(0.3, r, f, (1.0, 2.0, 3.01, 4.2), t60=0.2, beat=4.0), 0.30 + 0.04 * i, 0.16))
-    return room(mix(d, *lay), 0.4, 0.12, tail=False)
+    return room(sat(nrm(mix(d, *lay)) * 1.5, 1.6), 0.4, 0.12, tail=False)
 
 
 def s_smash(r):
@@ -674,21 +677,22 @@ def s_smash(r):
 
     def deb(rr):
         return g_wood(300, 1400)(rr) if rr.random() < 0.5 else g_shard(1500, 4500, (0.02, 0.05))(rr)
-    return mix(d,
-               (nburst(0.015, r, 400, 10000, 0.0002, 0.01), 0, 1.0),
+    core = mix(d,
+               (nburst(0.015, r, 400, 10000, 0.0002, 0.01), 0, 0.8),
                (modal(secs(0.12), [290, 470, 810, 1240], [1, .8, .6, .4], [.06, .05, .04, .03], r, detune=15), 0, 0.5),
-               (nburst(0.08, r, 200, 3000, 0.0004, 0.04), 0, 0.9),
-               (grains(d, r, 20, deb, 0.02, 0.26, 1.4), 0, 0.45),
+               (nburst(0.08, r, 200, 3000, 0.0004, 0.04), 0, 1.2),
                (thump(0.1, 140, 60, 0.015, 0.06), 0, 0.45))
+    return sat(nrm(core) * 1.5, 2.0) + 0.5 * nrm(grains(d, r, 22, deb, 0.02, 0.26, 1.4))
 
 
 def s_break(r):
     d = 0.72
     n = secs(d)
-    rumble = nz(n, r, None, 220.0, "brown", 4) * env(n, [(0, .8), (.05, 1), (.4, .5), (d, 0)]) * (1 + 0.5 * sine(20.0, n))
+    rumble = nz(n, r, 45.0, 260.0, "pink") * env(n, [(0, .8), (.05, 1), (.4, .5), (d, 0)]) * (1 + 0.5 * sine(20.0, n))
     grit = nz(n, r, 1500, 6000) * decay(n, 0.5) * (0.2 + 0.8 * gran_am(n, r, 45.0, 1.5))
-    x = mix(d, (nburst(0.03, r, 200, 8000, 0.0003, 0.02), 0, 1.0), (rumble, 0, 1.0), (thump(0.5, 80, 36, 0.05, 0.35, harm=0.3), 0, 0.7))
-    return sat(nrm(x) * 1.3, 1.8) + 0.4 * grains(d, r, 36, g_rock(200, 1500), 0.02, 0.62, 1.4) + 0.12 * grit
+    x = mix(d, (nburst(0.03, r, 200, 8000, 0.0003, 0.02), 0, 1.0), (nburst(0.12, r, 200, 1500, 0.0005, 0.07), 0, 1.0), (rumble, 0, 0.9),
+            (thump(0.5, 95, 46, 0.05, 0.3, harm=0.35), 0, 0.45))
+    return sat(nrm(x) * 1.3, 1.8) + 0.7 * nrm(grains(d, r, 36, g_rock(200, 1500), 0.02, 0.62, 1.4)) + 0.15 * grit
 
 
 def s_unlock(r):
@@ -721,10 +725,10 @@ def s_travel(r):
     k = secs(0.47)
     t = np.arange(k) / SR
     f = env(k, [(0, 220), (0.46, 1320), (0.47, 1320)], 1.8, log=True)
-    tone = (sine(f, k) + 0.5 * sine(f * 1.5, k)) * env(k, [(0, 0.08), (0.44, 1.0), (0.47, 0)], 2.0) * (1 + 0.4 * np.sin(TAU * 18 * t))
+    tone = (sine(f, k) + 0.5 * sine(f * 1.5, k)) * env(k, [(0, 0.15), (0.44, 1.0), (0.47, 0)], 1.6) * (1 + 0.4 * np.sin(TAU * 18 * t))
     tail = nz(secs(0.26), r, 3000, 9000) * decay(secs(0.26), 0.2)
     return room(mix(d,
-                    (whoosh(0.47, r, [(0, 300), (0.45, 6500), (0.47, 6500)], [(0, 0.1), (0.44, 1.0, 2.0), (0.47, 0)], q=1.6), 0, 1.6),
+                    (whoosh(0.47, r, [(0, 300), (0.45, 6500), (0.47, 6500)], [(0, 0.2), (0.44, 1.0, 1.5), (0.47, 0)], q=1.6), 0, 1.6),
                     (tone, 0, 0.1),
                     (thump(0.12, 210, 60, 0.015, 0.07), 0.46, 0.7), (nburst(0.06, r, 2500, 11000, 0.0003, 0.035), 0.46, 1.0),
                     (tail, 0.46, 0.3), (ping(0.25, r, 2640, (1.0, 1.5), t60=0.2), 0.46, 0.05)), 0.5, 0.15, tail=False)
@@ -746,8 +750,8 @@ def s_door(r):
 def s_ui_move(r):
     d = 0.042
     n = secs(d)
-    return sine(1250.0, n, 0.25) * perc(n, 0.0006, 0.028) + 0.3 * sine(2500.0, n) * perc(n, 0.0005, 0.015) + 0.3 * lp(nburst(0.002, r), 5000.0).sum() * 0 \
-        + mix(d, (lp(nburst(0.003, r, 800, None, 0.0002, 0.002), 5000.0), 0, 0.3))
+    x = sine(1250.0, n, 0.25) * perc(n, 0.0006, 0.028) + 0.3 * sine(2500.0, n) * perc(n, 0.0005, 0.015)
+    return x + mix(d, (lp(nburst(0.003, r, 800, None, 0.0002, 0.002), 5000.0), 0, 0.3))
 
 
 def _blip(f, dur):
@@ -774,7 +778,7 @@ def s_ui_open(r):
                (nburst(0.12, r, 1500, 5000, 0.02, 0.08), 0, 0.2))
 
 
-def _string(f, dur, r, cut=900.0, a=0.06, rel=0.25):
+def _string(f, dur, r, cut=1300.0, a=0.06, rel=0.25):
     n = secs(dur + rel)
     x = lp(supersaw(f, n, r, 3, 7.0) + 0.5 * sine(f * 0.5, n), cut, 4)
     return x * env(n, [(0, 0), (a, 1.0), (dur, 0.85), (dur + rel, 0.0)])
@@ -817,9 +821,9 @@ def s_title_card(r):
     n = secs(d)
     chord = lp(sum(supersaw(hz(nm), n, r, 3, 9.0) for nm in ("D3", "A3", "D4", "E4", "A4")), 1600.0, 4) * env(n, [(0, 0), (0.15, 1.0), (0.6, 0.6), (d, 0.0)])
     air = nz(n, r, 3000, 9000) * env(n, [(0, 0), (0.25, 1.0), (d, 0.0)])
-    x = mix(d, (thump(1.2, 68, 37, 0.08, 0.9, harm=0.25), 0, 1.0), (nburst(0.25, r, 60, 500, 0.001, 0.15), 0, 0.9),
-            (nburst(0.02, r, 800, 5000, 0.0003, 0.012), 0, 0.3), (chord, 0, 0.09), (air, 0, 0.04),
-            (fm_bell(587.33, 1.2, ratio=2.0, index=0.7, t60=1.0, idx_t60=0.3, detune=6.0), 0.02, 0.12))
+    x = mix(d, (thump(1.2, 92, 49, 0.08, 0.8, harm=0.4), 0, 0.6), (nburst(0.25, r, 70, 700, 0.001, 0.15), 0, 1.0),
+            (nburst(0.02, r, 800, 5000, 0.0003, 0.012), 0, 0.3), (chord, 0, 0.2), (air, 0, 0.06),
+            (fm_bell(587.33, 1.2, ratio=2.0, index=0.7, t60=1.0, idx_t60=0.3, detune=6.0), 0.02, 0.22))
     return room(x, 1.2, 0.25, size=1.1, tail=False) * env(n, [(0, 1), (1.0, 1), (d, 0)])
 
 
@@ -833,7 +837,7 @@ def s_curse(r):
     t = np.arange(n) / SR
     trem = 1 + env(n, [(0, 0.1), (d, 0.45)]) * np.sin(TAU * np.cumsum(env(n, [(0, 7), (d, 13)])) / SR)
     rb = bronze_bell(207.65, 0.75, r, t60=1.5, strike=0.2)[::-1]
-    x = mix(d, (nrm(cl) * e * trem, 0, 1.0), (nrm(rb), 0, 0.25), (sine(env(n, [(0, 55), (d, 49)]), n) * e, 0, 0.4),
+    x = mix(d, (nrm(cl) * e * trem, 0, 1.0), (nrm(rb), 0, 0.25), (sine(env(n, [(0, 73.4), (d, 70.0)]), n) * e, 0, 0.15),
             (whoosh(d, r, [(0, 400), (0.75, 3000), (d, 1500)], [(0, 0.1), (0.75, 1, 1.5), (d, 0)], q=1.0, color="pink"), 0, 0.5))
     return room(sat(x, 1.4), 0.6, 0.15, tail=False)
 
@@ -873,20 +877,19 @@ CEIL = lin(-1.2)
 
 def finalize(x, dur, target, clip_db=2.0, hi_cut=13000.0):
     """Common tail end of every one-shot: band-limit, loudness-match, trim the start to the first
-    audible sample, cut to length, fade out, remove residual DC. Returns (signal, info)."""
+    audible sample, fade out, remove residual DC. `dur` is the nominal length (the builders decide
+    the exact one). Returns (signal, info)."""
     x = lp(hp(np.asarray(x, float), 35.0, 2), hi_cut, 2)
-    x = lp(x, 16000.0, 4)
-    n = min(len(x), secs(dur))
-    x = nrm(x)
-    gain = lin(target - window_loudness(x[:n]))
-    pk_over = db(gain / CEIL)
-    limited = max(0.0, pk_over - clip_db)
-    gain *= lin(-limited)
-    x = x * gain
-    start = int(np.argmax(np.abs(x) > lin(-38.0)))
-    x = x[start:start + n].copy()
-    k = 8
-    x[:k] *= (np.arange(k) + 1.0) / (k + 1.0)
+    x = nrm(lp(x, 16000.0, 4))
+    gain = lin(target - window_loudness(x))
+    limited = max(0.0, db(gain / CEIL) - clip_db)
+    x = x * gain * lin(-limited)
+    first = int(np.argmax(np.abs(x) > lin(-37.0)))      # first clearly audible sample
+    start = max(0, first - 6)
+    x = x[start:].copy()
+    k = first - start
+    if k > 0:
+        x[:k] *= (np.arange(k) + 1.0) / (k + 1.0)       # 0.1 ms ramp into it, never over it
     pre = db(np.max(np.abs(x[-secs(0.012):])) / (np.max(np.abs(x)) + 1e-12))
     x = fade(x, 0.0, 0.006)
     x = soft_limit(x, CEIL, 0.72)

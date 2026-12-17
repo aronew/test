@@ -15,6 +15,8 @@ uniform float fade = 0.0;          // 1 = black
 uniform float desat = 0.0;
 uniform vec3 grade_lift = vec3(0.0);
 uniform float time = 0.0;
+uniform float exposure = 1.18;
+uniform float gamma = 0.84;
 
 vec3 samp(vec2 tp) {    // tp in game texels
 	vec2 scale = vec2(textureSize(game, 0)) / game_size;
@@ -42,6 +44,7 @@ void fragment() {
 		b += bright(tp + d * 11.0) * 0.03;
 	}
 	col += b * bloom;
+	col = clamp(pow(max(col, vec3(0.0)) * exposure, vec3(gamma)), vec3(0.0), vec3(1.0));
 	// grade: gentle S-curve and lifted shadows tinted by the biome
 	col = col * col * (3.0 - 2.0 * col) * 0.35 + col * 0.65;
 	col += grade_lift * (1.0 - col);

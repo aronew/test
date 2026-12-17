@@ -83,7 +83,7 @@ func setup(m: Mob) -> void:
 	pose.set_from(target)
 
 func _process(d: float) -> void:
-	if mob == null or not is_instance_valid(mob):
+	if mob == null or not is_instance_valid(mob) or not is_visible_in_tree():
 		return
 	t += d
 	scale = Vector2(float(mob.facing) * base_scale, base_scale)

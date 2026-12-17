@@ -23,7 +23,7 @@ const DEFS := {
 		"wall": {"c_a": Color("0a1a1f"), "c_b": Color("0f252b"), "c_c": Color("17363b"), "c_line": Color("040b0d"), "c_stain": Color("1a4a34"), "hole": 0.54},
 		"sky": {"sky_top": Color("020809"), "sky_mid": Color("06181c"), "sky_low": Color("0f3a3b"), "fog_col": Color("1f6a62"),
 			"near_col": Color("030a0b"), "moon_col": Color("b8ffe6"), "window_col": Color("7dffd0"), "cavern": 1.0, "glow_low": 0.0, "horizon": 0.60},
-		"fog": Color(0.2, 0.7, 0.6, 0.12), "dust": Color(0.6, 1.0, 0.85, 0.5), "music": "cisterns", "cloth": Color("2f7a8a"), "glow": Color("8affc0"),
+		"fog": Color(0.2, 0.7, 0.6, 0.12), "dust": Color(0.6, 1.0, 0.85, 0.6), "dust_rise": -2.0, "music": "cisterns", "cloth": Color("2f7a8a"), "glow": Color("8affc0"),
 	},
 	"foundry": {
 		"title": "Cinder Foundry", "sub": "the bellows never learned to stop",
@@ -34,7 +34,7 @@ const DEFS := {
 		"wall": {"c_a": Color("1a0e0e"), "c_b": Color("241414"), "c_c": Color("351d1b"), "c_line": Color("090404"), "c_stain": Color("3a1a0c"), "hole": 0.55},
 		"sky": {"sky_top": Color("0a0303"), "sky_mid": Color("2a0d0a"), "sky_low": Color("6a2413"), "fog_col": Color("8a3a1c"),
 			"near_col": Color("0b0404"), "moon_col": Color("ffd0a0"), "window_col": Color("ffb040"), "cavern": 0.0, "glow_low": 0.55, "horizon": 0.56, "stars": 0.0, "moon_size": 0.0},
-		"fog": Color(0.9, 0.4, 0.15, 0.10), "dust": Color(1.0, 0.6, 0.3, 0.7), "music": "foundry", "cloth": Color("c9702a"), "glow": Color("ffb04a"),
+		"fog": Color(0.9, 0.4, 0.15, 0.10), "dust": Color(1.0, 0.6, 0.3, 0.8), "dust_rise": 16.0, "music": "foundry", "cloth": Color("c9702a"), "glow": Color("ffb04a"),
 	},
 	"belfry": {
 		"title": "The Belfry", "sub": "it tolls for no one now",

@@ -477,8 +477,10 @@ def room(x, rt60=0.3, wet=0.2, seed="room", damp=0.6, er=0.8, size=0.6, tail=Tru
     if key not in _IR_CACHE:
         _IR_CACHE[key] = reverb_ir(rt60, rng_for("ir:" + seed), 1, damp=damp, er=er, size=size)
     y = conv(x, _IR_CACHE[key]) * wet
+    if not tail:                       # keep the one-shot's length: ease the wet signal out instead of chopping it
+        y = fade(y[: len(x)], 0.0, min(0.15, 0.2 * len(x) / SR))
     y[: len(x)] += x
-    return y if tail else y[: len(x)]
+    return y
 
 
 # --------------------------------------------------------------------------- instruments (shared)

@@ -27,6 +27,10 @@ var light_tex: Texture2D
 var prop_pal: Dictionary = {}
 var mist_mat: ShaderMaterial
 var front: Node2D
+var ambient: Node2D
+var add_mat: CanvasItemMaterial
+var _cam_tl := Vector2.ZERO
+var _time := 0.0
 
 func _init() -> void:
 	chunks_back = Node2D.new(); chunks_back.z_index = -50; add_child(chunks_back)
@@ -44,7 +48,25 @@ func _init() -> void:
 	sky_layer.add_child(sky_rect)
 	light_tex = make_light_texture()
 	front = Node2D.new(); front.z_index = 12; add_child(front)
+	ambient = Node2D.new(); ambient.z_index = 14; add_child(ambient)
+	add_mat = CanvasItemMaterial.new()
+	add_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	add_mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	ambient.material = add_mat
+	ambient.draw.connect(_draw_ambient)
 	mist_mat = ShaderMaterial.new(); mist_mat.shader = load("res://shaders/mist.gdshader")
+
+static var _soft: Dictionary = {}
+
+## Shared material that takes lights at a fraction of their strength (see lit_soft.gdshader).
+static func soft_mat(gain: float) -> ShaderMaterial:
+	var key := int(round(gain * 100.0))
+	if not _soft.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/lit_soft.gdshader")
+		m.set_shader_parameter("gain", gain)
+		_soft[key] = m
+	return _soft[key]
 
 static func make_light_texture() -> Texture2D:
 	var n := 128
@@ -297,6 +319,31 @@ func _process(_d: float) -> void:
 func set_camera(cam_tl: Vector2, time: float) -> void:
 	sky_mat.set_shader_parameter("cam", cam_tl)
 	sky_mat.set_shader_parameter("time", time)
+	_cam_tl = cam_tl
+	_time = time
+	ambient.queue_redraw()
+
+## Drifting motes in the air: dust in the ramparts, spores in the cisterns, embers in the foundry.
+func _draw_ambient() -> void:
+	if biome.is_empty():
+		return
+	var col: Color = biome.get("dust", Color(1, 1, 1, 0.5))
+	var rise := float(biome.get("dust_rise", 3.0))
+	var w := K.VIEW_W + 40.0
+	var h := K.VIEW_H + 40.0
+	for i in 64:
+		var h1 := fposmod(sin(i * 12.9898) * 43758.5453, 1.0)
+		var h2 := fposmod(sin(i * 78.233) * 12543.123, 1.0)
+		var h3 := fposmod(sin(i * 39.425) * 9631.77, 1.0)
+		var depth := 0.55 + h3 * 0.6
+		var x := h1 * w + sin(_time * (0.25 + h2 * 0.5) + i) * 9.0 + _time * 2.5 * (h3 - 0.5)
+		var y := h2 * h - _time * rise * (0.4 + h1)
+		var sx := fposmod(x - _cam_tl.x * depth, w) - 20.0
+		var sy := fposmod(y - _cam_tl.y * depth, h) - 20.0
+		var tw := 0.45 + 0.55 * sin(_time * (0.8 + h3 * 1.8) + i * 1.7)
+		var a := col.a * maxf(0.0, tw) * (0.35 + 0.65 * depth)
+		var size := 1.0 if h3 < 0.8 else 2.0
+		ambient.draw_rect(Rect2((_cam_tl + Vector2(sx, sy)).floor(), Vector2(size, size)), Color(col.r, col.g, col.b, a))
 
 # ------------------------------------------------------------------ props
 ## A static decoration sprite. z < 0 sits behind the actors, z > 10 in front of the terrain.
@@ -316,6 +363,8 @@ func add_prop(kind: String, variant: int, px: Vector2, z: int = -6, flip: bool =
 		var m := CanvasItemMaterial.new()
 		m.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 		sp.material = m
+	else:
+		sp.material = soft_mat(0.5)
 	if z > 10:
 		sp.z_index = 0
 		front.add_child(sp)
@@ -328,6 +377,16 @@ func add_prop(kind: String, variant: int, px: Vector2, z: int = -6, flip: bool =
 		var col: Color = biome["light"]
 		if kind == "window":
 			col = (biome["sky"]["sky_low"] as Color).lightened(0.35)
+			var shaft := Polygon2D.new()
+			var lean := -1.0 if (int(px.x / K.CELL) % 2 == 0) else 1.0
+			shaft.polygon = PackedVector2Array([Vector2(-7, -12), Vector2(7, -12), Vector2(7 + 62 * lean + 16, 96), Vector2(-7 + 62 * lean - 16, 96)])
+			var ca := Color(col.r, col.g, col.b, 0.20)
+			var cb := Color(col.r, col.g, col.b, 0.0)
+			shaft.vertex_colors = PackedColorArray([ca, ca, cb, cb])
+			shaft.material = add_mat
+			shaft.position = lp.round()
+			shaft.z_index = sp.z_index + 1
+			props.add_child(shaft)
 		elif kind == "mushroom":
 			col = prop_pal["glow"]
 		add_light(lp, 46.0 if small else 80.0, 0.6 if small else 0.75, col, false, kind == "candles")

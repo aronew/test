@@ -272,6 +272,8 @@ func _draw_num(n: Num) -> void:
 		draw_texture_rect_region(font, Rect2(x + i * 4.0 * scale * pop, y, 5.0 * scale * pop, 7.0 * scale * pop), Rect2(gi * 5, 0, 5, 7), c)
 
 func _draw_mark(m: Mark) -> void:
+	if not is_instance_valid(m.who):
+		return
 	var who := m.who
 	var e: Entity = who as Entity
 	var top := who.position + Vector2(0, -(e.hh if e else 1.5) * K.CELL - 9.0)

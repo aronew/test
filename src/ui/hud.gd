@@ -183,7 +183,7 @@ func _draw_health(at: Vector2) -> void:
 	var kx := at.x + G.phials_max * 34.0 + 6.0
 	UiKit.key(self, Vector2(kx, py + 4), "heal", 20, 0.55 if G.phials > 0 else 0.25)
 	# stat tiers
-	var sx2 := at.x + w - 3 * 58.0 + 10.0
+	var sx2 := maxf(at.x + w - 3 * 58.0 + 10.0, kx + 48.0)
 	var n := 0
 	for st: String in G.STATS:
 		var ix := sx2 + n * 58.0
