@@ -145,6 +145,7 @@ func step() -> int:
 		Reach.FOOT: r = _foot()
 		Reach.SIDE: r = _side()
 		Reach.LFALL: r = _lfall()
+		Reach.LEAP: r = _leap()
 	tick()
 	t += 1
 	if trace:
@@ -409,4 +410,35 @@ func _lfall() -> int:
 		why = "ladder fall ended at %s" % hero.p
 		return FAIL
 	_dir(_toward(tx + 0.5, 0.08))
+	return RUN
+
+## Off a ladder with a jump to the side, onto a floor a few cells away at the height of the feet. The second
+## jump is there for when the first will not carry.
+func _leap() -> int:
+	var d := 1 if tx > fx else -1
+	if hero.st == Hero.St.LADDER:
+		_dir_y(0)
+		_dir(d)
+		if t >= 1:
+			_hold("jump", t % 6 < 3)
+		return RUN
+	if phase == 0:
+		_hold("jump", false)
+	elif t >= phase:
+		_hold("jump", false)
+	if _at_target(0.45):
+		return DONE
+	if _landed_elsewhere():
+		why = "leap ended at %s" % hero.p
+		return FAIL
+	if t >= go_late or hero.v.y > 0.0:
+		_dir(_toward(tx + 0.5, 0.08))
+	if not dj_done and not hero.on_ground and hero.v.y > 0.0:
+		if apex_t < 0:
+			apex_t = t
+		if t - apex_t >= maxi(0, dj_late):
+			if _falls_short(tx + 0.5) and hero.air_jumps > 0:
+				_hold("jump", true)
+				phase = t + 2
+			dj_done = true
 	return RUN

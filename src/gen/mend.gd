@@ -27,7 +27,7 @@ static func run(cells: PackedByteArray, w: int, h: int, start: Vector2i, targets
 	var t0 := Time.get_ticks_msec()
 	var typ := cells.duplicate()
 	var out := {"cells": typ, "ok": false, "added": 0, "ladders": 0, "carved": 0, "grounded": 0, "rounds": 0,
-		"left": {"trapped": 0, "missed": 0}, "sealed": [], "notes": []}
+		"left": {"trapped": 0, "missed": 0}, "sealed": [], "notes": [], "placed": []}
 	# what stands somewhere keeps its cell and the floor under it
 	var keep := keep_in.duplicate()
 	for tc: Vector2i in targets + [start]:
@@ -225,12 +225,106 @@ static func run(cells: PackedByteArray, w: int, h: int, start: Vector2i, targets
 			continue        # look again at what the changes made of it
 		clean = trapped == 0 and missed == 0
 		break
+	if clean:
+		_prune_twin_ladders(typ, w, h, start, targets, states, out)
+		_clear_idle_platforms(typ, w, h, start, targets, keep, states, out)
 	if not gated:
 		out["shut"] = out["open"]
 		out["probe_shut"] = out["probe_open"]
 	out["ok"] = clean
 	out["ms"] = Time.get_ticks_msec() - t0
 	return out
+
+## The whole guarantee, checked on the cells as they are: nowhere a trap, everything placed within reach.
+static func _proven(typ: PackedByteArray, w: int, h: int, start: Vector2i, targets: Array, states: Array) -> bool:
+	for open: bool in states:
+		var R := Reach.of(typ, w, h, open)
+		var s := R.node_below(start.x, start.y)
+		if s < 0:
+			return false
+		var back := R.flood(PackedInt32Array([s]), true)
+		var fwd := R.flood(PackedInt32Array([s]))
+		var in_air := {}
+		for a in R.air_nodes(start.x, start.y):
+			in_air[a] = true
+			if back[a] == 0:
+				return false
+		for tc: Vector2i in targets:
+			var t := R.node_below(tc.x, tc.y)
+			if t >= 0 and in_air.has(t) and fwd[t] == 0:
+				return false
+	return true
+
+## A ladder the repair set right beside another one is taken out again when the level is proven without it
+## (the later ladder often does the work of both).
+static func _prune_twin_ladders(typ: PackedByteArray, w: int, h: int, start: Vector2i, targets: Array, states: Array, out: Dictionary) -> void:
+	var placed: Array = out["placed"]
+	var tried := 0
+	for li in range(placed.size() - 1, -1, -1):
+		var l: Vector3i = placed[li]
+		var twin := false
+		for y in range(l.y, l.z + 1):
+			if typ[y * w + l.x] != Level.LADDER:
+				twin = false
+				break
+			if typ[y * w + l.x - 1] == Level.LADDER or typ[y * w + l.x + 1] == Level.LADDER:
+				twin = true
+		if not twin or tried >= 6:
+			continue
+		tried += 1
+		for y in range(l.y, l.z + 1):
+			typ[y * w + l.x] = Level.AIR
+		if _proven(typ, w, h, start, targets, states):
+			out["ladders"] = int(out["ladders"]) - 1
+			out["added"] = int(out["added"]) - (l.z - l.y + 1)
+			(out["notes"] as Array).append("ladder at %d, %d..%d not needed after all" % [l.x, l.y, l.z])
+			placed.remove_at(li)
+		else:
+			for y in range(l.y, l.z + 1):
+				typ[y * w + l.x] = Level.LADDER
+
+## Thin platforms that hang where the hero cannot get onto them look like a promise the level does not keep:
+## they are taken out, if the level is still proven without them (they are put back otherwise).
+static func _clear_idle_platforms(typ: PackedByteArray, w: int, h: int, start: Vector2i, targets: Array, keep: Dictionary, states: Array, out: Dictionary) -> void:
+	var R := Reach.of(typ, w, h, true)
+	var s := R.node_below(start.x, start.y)
+	if s < 0:
+		return
+	var fwd := R.flood(PackedInt32Array([s]))
+	var gone := PackedInt32Array()
+	var runs := 0
+	var done := {}
+	for a in R.air_nodes(start.x, start.y):
+		if a >= R.n or fwd[a] == 1 or typ[a] != Level.ONEWAY or done.has(a):
+			continue
+		# the whole platform, end to end: only when no part of it is stood on or holds something
+		var x0 := a
+		while typ[x0 - 1] == Level.ONEWAY and x0 % w > 1:
+			x0 -= 1
+		var x1 := a
+		while typ[x1 + 1] == Level.ONEWAY and x1 % w < w - 2:
+			x1 += 1
+		var idle := true
+		for i in range(x0, x1 + 1):
+			done[i] = true
+			if fwd[i] == 1 or keep.has(i) or typ[i - w] == Level.LADDER or typ[i + w] == Level.LADDER:
+				idle = false
+		if not idle:
+			continue
+		runs += 1
+		for i in range(x0, x1 + 1):
+			gone.append(i)
+	if gone.is_empty():
+		return
+	for i in gone:
+		typ[i] = Level.AIR
+	var fine := _proven(typ, w, h, start, targets, states)
+	if not fine:
+		for i in gone:
+			typ[i] = Level.ONEWAY
+		return
+	out["cleared"] = gone.size()
+	(out["notes"] as Array).append("%d platforms out of reach taken out (%d cells)" % [runs, gone.size()])
 
 static func _apply(typ: PackedByteArray, w: int, lab: PackedInt32Array, c: Dictionary, out: Dictionary) -> void:
 	var x := int(c["x"])
@@ -244,6 +338,7 @@ static func _apply(typ: PackedByteArray, w: int, lab: PackedInt32Array, c: Dicti
 		(out["notes"] as Array).append("ladder through the block at %d, %d" % [x, int(c["top"])])
 		return
 	out["ladders"] = int(out["ladders"]) + 1
+	(out["placed"] as Array).append(Vector3i(x, int(c["top"]), int(c["foot"])))
 	(out["notes"] as Array).append("ladder at %d, %d..%d" % [x, int(c["top"]), int(c["foot"])])
 
 static func _cut(typ: PackedByteArray, w: int, lab: PackedInt32Array, k: Dictionary, out: Dictionary) -> void:

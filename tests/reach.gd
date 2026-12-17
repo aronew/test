@@ -22,6 +22,8 @@ func run(h) -> void:
 	var cuts := 0
 	var skipped := 0
 	var far_total := 0
+	var cleared := 0
+	var far_kinds := {}
 	var far_runs_total := 0
 	var air_total := 0
 	for combo: Array in combos:
@@ -53,6 +55,7 @@ func run(h) -> void:
 			ladders += int(fix.get("ladders", 0))
 			cuts += int(fix.get("carved", 0))
 			skipped += (fix["skip"] as Dictionary).size()
+			cleared += int(fix.get("cleared", 0))
 			var mend_line := "  proven %s tries %d: ladders %d (%d cells, %d grounded) cut %d left out %d rounds %d %d ms" % [built["proven"], built["tries"], fix.get("ladders", 0), fix.get("added", 0), fix.get("grounded", 0), fix.get("carved", 0), (fix["skip"] as Dictionary).size(), fix.get("rounds", 0), fix.get("ms", 0)]
 			if h.args.has("notes"):
 				mend_line += "\n    " + "; ".join(PackedStringArray(fix["notes"]))
@@ -107,6 +110,11 @@ func run(h) -> void:
 				for a in air:
 					if fwd[a] == 0 and a < R.n:
 						far += 1
+						if open and not far_runs.has(R.run[a]):
+							var kind_of := "platform" if R.typ[a] == Level.ONEWAY else ("ladder top" if R.typ[a] == Level.LADDER else "stone")
+							far_kinds[kind_of] = int(far_kinds.get(kind_of, 0)) + 1
+							if h.args.has("far"):
+								print("    out of reach: %s floor at %s" % [kind_of, R.node_xy(a)])
 						far_runs[R.run[a]] = true
 				if open:
 					far_total += far
@@ -192,7 +200,7 @@ func run(h) -> void:
 					f.store_line(r)
 				f.close()
 	print("levels %d: unproven %d, trapped cells %d, unreachable things %d, no way on %d; retries %d; ladders %d, stone cut %d, things left out %d; check+repair avg %d ms, worst %d ms" % [levels, unproven, trapped_total, missed_total, no_way_on, retried, ladders, cuts, skipped, sum_ms / maxi(1, levels), worst_ms])
-	print("standing room in the same air that the hero cannot get onto: %d of %d cells, in %d floors" % [far_total, air_total, far_runs_total])
+	print("standing room in the same air that the hero cannot get onto: %d of %d cells, in %d floors %s; idle platform cells taken out: %d" % [far_total, air_total, far_runs_total, far_kinds, cleared])
 	h.expect("levels were built", levels > 0)
 	h.expect("every level is proven traversable", unproven == 0)
 	h.expect("nowhere can the hero be trapped", trapped_total == 0)

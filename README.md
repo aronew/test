@@ -107,14 +107,17 @@ does not fit through. So every area now goes through two more steps on the gener
 (`Stage.generate`), and is not played before it passes:
 
 1. **Reach** (`src/gen/reach.gd`) lists every place the hero can stand or hang and every move between two
-   of them: walk, fall, drop through, jump, roll, and the ladder moves. A jump is only listed when it works
+   of them: walk, fall, drop through, jump, roll, and the ladder moves (including the jump off a ladder to
+   a ledge two or three cells away). A jump is only listed when it works
    for a person, not for a frame-perfect machine: the tables behind it are measured on the real controller
    with late and early second presses and a late start (`tests/envelope.gd`), with the least headroom they
    need, and with rules for what catches the hero on the way (a platform overhead, a block hanging into the
    arc, a stepping stone in between).
 2. **Mend** (`src/gen/mend.gd`) repairs what Reach finds: a ladder out of a pit or up to a ledge, a hanging
    ladder continued to the floor, a block that parts two ladders turned into a rung, at most four blocks
-   cut where a ceiling is too low for the jump or the body. It never opens a way around a lock.
+   cut where a ceiling is too low for the jump or the body. It never opens a way around a lock. Afterwards
+   it tidies up: a ladder it set beside another one is taken out again if the area is proven without it,
+   and thin platforms that hang where nobody can get onto them are removed.
 
 An area counts as proven when, with every lock shut and again with every lock open, no place that can be
 got to is without a way back to the entrance, everything placed (chests, waystones, doors, shops) can be
@@ -126,7 +129,9 @@ goes to a holder that can be reached while the locks are still shut.
 
 What this does not cover: states between "all locks shut" and "all locks open" (one door open, another
 shut) are not analysed, and nothing here knows about being knocked somewhere by a blow. **Return to the
-entrance** in the pause menu is the way out for those.
+entrance** in the pause menu is the way out for those. The model is also cautious: some stone ledges it
+calls out of reach (about three or four an area) can be climbed with a well-placed ledge grab. Nothing is
+placed on them, and they are checked for a way back like everything else.
 
 If a movement number in `src/core/k.gd` changes, measure again and re-run the three tests:
 

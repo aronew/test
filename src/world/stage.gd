@@ -99,6 +99,8 @@ static func mend(gen: Dictionary) -> Dictionary:
 	var res := Mend.run(shut, L.w, L.h, start, targets, keep, probes)
 	for k: String in ["left", "ladders", "added", "carved", "grounded", "rounds", "ms", "notes"]:
 		info[k] = res[k]
+	info["cleared"] = int(res.get("cleared", 0))
+	info["joined"] = int(res.get("joined", 0))
 	# write the changes back
 	var out: PackedByteArray = res["cells"]
 	var ext: PackedByteArray = gen["ext"]["cells"]

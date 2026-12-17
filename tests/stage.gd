@@ -42,4 +42,21 @@ func run(h) -> void:
 		w.cam = hero.p * K.CELL + Vector2(0, -34)
 		await h.ticks(50)
 		await h.shot("st_combat")
+	if h.args.has("mend"):
+		# what the repair added (ladders, cuts), for a look: --mend=6 takes that many shots
+		var re := RegEx.new()
+		re.compile("(ladder at|ladder through the block at|cut \\d+ at) (\\d+), (\\d+)(?:\\.\\.(\\d+))?")
+		var shots := 0
+		for note: String in built["gen"]["ext"]["mend"]["notes"]:
+			var m := re.search(note)
+			if m == null or shots >= int(h.args["mend"]):
+				continue
+			var x := int(m.get_string(2))
+			var y := int(m.get_string(4)) if m.get_string(4) != "" else int(m.get_string(3))
+			print("  shot %d: %s" % [shots, note])
+			hero.stand_at(Vector2(x + 0.5, float(y + 1)))
+			w.cam = hero.p * K.CELL + Vector2(0, -34)
+			await h.ticks(40)
+			await h.shot("st_mend_%d" % shots)
+			shots += 1
 	h.expect("hero alive", hero.st != Hero.St.DEAD)

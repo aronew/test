@@ -22,7 +22,8 @@ const DOWN := 9       # standing on a ladder top -> ladder
 const FOOT := 10      # ladder -> the floor it ends on
 const SIDE := 11      # ladder -> floor beside it
 const LFALL := 12     # ladder -> let go, straight down (own column or the next)
-const KIND_NAMES := ["", "walk", "fall", "drop", "jump", "roll", "grab", "climb", "top", "down", "foot", "side", "let go"]
+const LEAP := 13      # ladder -> jump off sideways onto a floor two or three cells away, level with the feet
+const KIND_NAMES := ["", "walk", "fall", "drop", "jump", "roll", "grab", "climb", "top", "down", "foot", "side", "let go", "leap"]
 
 const DY_MIN := -5
 const DY_MAX := 8
@@ -81,6 +82,7 @@ const JUMP_WALL := [
 ]
 const LONG_JUMP := 4          # from this distance on, the landing must be two cells wide
 const STONE_ROWS := 2         # floors this many rows down from the lower end of a hop can catch it on the way
+const LEAP_MAX := 3           # a jump off a ladder reaches a floor this many cells to the side
 const HOP_TWICE := 3          # from this distance on, a hop may need its second tap (a late start does that)
 const HANG_MAX := 4           # a hanging ladder's lowest rung may be this many cells above the floor's body row
 const ROLL_MAX := 14          # longest low passage
@@ -598,10 +600,38 @@ func _ladder_moves(x: int, y: int, i: int) -> void:
 		elif blk[below] == 1 or plat[below] == 1:
 			# (off the rung at the ladder's foot one steps onto that floor, and off its edge from there)
 			continue
-		elif blk[si] == 0 and plat[si] == 0 and blk[i + d] == 0 and blk[i + d - w] == 0 and plat[below + 2 * d] == 0:
-			var l2 := _land(x + d, y + 1)
-			if l2 >= 0:
-				_add(me, l2, LFALL)
+		else:
+			if blk[si] == 0 and plat[si] == 0 and blk[i + d] == 0 and blk[i + d - w] == 0 and plat[below + 2 * d] == 0:
+				var l2 := _land(x + d, y + 1)
+				if l2 >= 0:
+					_add(me, l2, LFALL)
+			_leap_move(me, x, y, d)
+
+## The jump off a ladder carries two or three cells sideways before the feet are back at the height they left
+## from: onto the first floor at that height, when the way there and three rows of air above it are free.
+func _leap_move(me: int, x: int, y: int, d: int) -> void:
+	if y < 6 or blk[(y - 2) * w + x] == 1:
+		return
+	var floor_row := (y + 1) * w
+	for k in range(2, LEAP_MAX + 1):
+		var bx := x + k * d
+		if bx < 2 or bx > w - 3:
+			return
+		var bi := floor_row + bx
+		if st[bi] == 0:
+			if blk[bi] == 1 or plat[bi] == 1:
+				return
+			continue
+		# the cells flown through, the landing's own, and the one past it (a platform end there would catch).
+		# Five rows: with the second jump the head gets that high, and stone beside it there holds the hero
+		# back or gives him a ledge to climb.
+		for cx in range(mini(x + d, bx + d), maxi(x + d, bx + d) + 1):
+			for r in range(y - 4, y + 1):
+				var c := r * w + cx
+				if plat[c] == 1 or (blk[c] == 1 and cx != bx + d):
+					return
+		_add(me, bi, LEAP)
+		return
 
 func _jump_moves(x: int, y: int, i: int) -> void:
 	var ra := run[i]

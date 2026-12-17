@@ -77,7 +77,7 @@ func run(h) -> void:
 					if only_from.x >= 0 and from != only_from:
 						continue
 					var timings: Array = [SLOPPY[e % SLOPPY.size()]]
-					if kind == Reach.JUMP and h.args.has("all"):
+					if (kind == Reach.JUMP or kind == Reach.LEAP) and h.args.has("all"):
 						timings = SLOPPY
 					for tm: Array in timings:
 						if a >= R.n:
