@@ -3,6 +3,12 @@ class_name World extends Node2D
 
 signal ticked
 signal mob_killed(m: Mob)
+signal exit_requested(t: Thing)
+signal travel_requested(t: Thing)
+signal altar_requested(t: Thing)
+signal boss_slain(m: Mob)
+signal toast_added(px: Vector2, text: String, col: Color)
+signal item_taken(item: Dictionary)
 
 var level: Level
 var hero: Hero
@@ -22,45 +28,52 @@ var shake := 0.0                # trauma 0..1
 var shake_dir := Vector2.ZERO
 var _shake_off := Vector2.ZERO
 var _noise := FastNoiseLite.new()
-var terrain: Polygon2D
-var mask_tex: ImageTexture
-var _mask_version := -1
+var lview: LevelView
+var biome_id := "undercroft"
+var hero_light: PointLight2D
 var layer_back: Node2D
 var layer_ents: Node2D
 var layer_fx: Node2D
 var paused := false
+var things: Array = []
+var focus: Node = null          # the usable object or pickup the interact key would act on
+var tier := 1
+var spec: Dictionary = {}
+var boss: Mob = null
+var start_cell := Vector2.ZERO
+var map_dirty := true
+var seen_rooms := {}
+var hidden_found := false
 
 func _ready() -> void:
 	_noise.frequency = 0.9
 	layer_back = Node2D.new(); layer_back.z_index = -20; add_child(layer_back)
 	layer_ents = Node2D.new(); layer_ents.z_index = 0; add_child(layer_ents)
-	terrain = Polygon2D.new(); terrain.z_index = 10; add_child(terrain)
-	var sm := ShaderMaterial.new(); sm.shader = load("res://shaders/terrain.gdshader"); terrain.material = sm
+	lview = LevelView.new(); add_child(lview)
 	layer_fx = Node2D.new(); layer_fx.z_index = 20; add_child(layer_fx)
 	fx = Fx.new(); fx.world = self; add_child(fx)
 
-func load_level(L: Level) -> void:
+func load_level(L: Level, biome: String = "undercroft") -> void:
+	biome_id = biome
 	for e in ents:
 		if is_instance_valid(e):
 			e.queue_free()
 	ents.clear()
 	mobs.clear()
 	traps.clear()
+	for t in things:
+		if is_instance_valid(t):
+			t.queue_free()
+	things.clear()
+	focus = null
+	boss = null
+	seen_rooms = {}
+	hidden_found = false
+	map_dirty = true
 	fx.clear()
 	level = L
-	var sz := Vector2(L.w, L.h) * K.CELL
-	terrain.polygon = PackedVector2Array([Vector2.ZERO, Vector2(sz.x, 0), sz, Vector2(0, sz.y)])
-	_refresh_mask()
-	(terrain.material as ShaderMaterial).set_shader_parameter("grid", Vector2(L.w, L.h))
-
-func _refresh_mask() -> void:
-	var img := Image.create_from_data(level.w, level.h, false, Image.FORMAT_R8, level.cells)
-	if mask_tex == null or mask_tex.get_width() != level.w or mask_tex.get_height() != level.h:
-		mask_tex = ImageTexture.create_from_image(img)
-	else:
-		mask_tex.update(img)
-	(terrain.material as ShaderMaterial).set_shader_parameter("mask", mask_tex)
-	_mask_version = level.version
+	lview.build(L, biome)
+	hero_light = null
 
 func spawn_hero(at: Vector2) -> Hero:
 	if hero and is_instance_valid(hero):
@@ -74,11 +87,17 @@ func spawn_hero(at: Vector2) -> Hero:
 	hero.z_index = 5
 	layer_ents.add_child(hero)
 	hero.teleport(at)
+	var rig := HeroRig.new()
+	rig.hero = hero
+	hero.add_child(rig)
+	hero.rig = rig
 	hero.jumped.connect(func(air): fx.jump_dust(hero, air); Sfx.play("jump2" if air else "jump", -4.0))
 	hero.landed.connect(func(h): fx.land_dust(hero, h); Sfx.play("land", -6.0 + minf(6.0, h)))
 	hero.roll_started.connect(func(): fx.dust(hero.p, 5, Vector2(-hero.facing * 0.6, 0)); Sfx.play("roll", -3.0))
 	hero.pounded.connect(_on_pound)
 	cam = hero.p * K.CELL + Vector2(0, -24)
+	if hero_light == null:
+		hero_light = lview.add_light(hero.position, 150.0, 0.55, lview.biome["hero_light"], true)
 	return hero
 
 func add_ent(e: Node, layer: Node2D = null) -> void:
@@ -90,6 +109,10 @@ func spawn_mob(id: String, at: Vector2, tier: int = 1, elite: bool = false) -> M
 	m.setup(self, id, at, tier, elite)
 	mobs.append(m)
 	add_ent(m)
+	var rig := MobRig.new()
+	m.add_child(rig)
+	rig.setup(m)
+	m.rig = rig
 	return m
 
 func add_shot(s: Shot) -> void:
@@ -100,6 +123,40 @@ func add_trap(at: Vector2, radius: float, life: int, dmg: float, item) -> void:
 	traps.append({"p": at, "r": radius, "t": life, "dmg": dmg, "item": item, "cd": {}})
 	fx.ring(at * K.CELL, radius * K.CELL, Color(0.5, 1.0, 0.5, 0.8), 14.0)
 
+func add_thing(t: Thing) -> Thing:
+	things.append(t)
+	layer_ents.add_child(t)
+	return t
+
+func on_screen(px: Vector2, margin: float = 40.0) -> bool:
+	return absf(px.x - cam.x) < K.VIEW_W * 0.5 + margin and absf(px.y - cam.y) < K.VIEW_H * 0.5 + margin
+
+func toast(px: Vector2, text: String, col: Color = Color.WHITE) -> void:
+	toast_added.emit(px, text, col)
+
+func request_exit(t: Thing) -> void:
+	exit_requested.emit(t)
+
+func request_travel(t: Thing) -> void:
+	travel_requested.emit(t)
+
+func request_altar(t: Thing) -> void:
+	altar_requested.emit(t)
+
+func reveal_hidden() -> void:
+	hidden_found = true
+	map_dirty = true
+
+func drop_item(at: Vector2, item: Dictionary, burst: bool = true) -> Pickup:
+	var pk := drop("item", at, 1, burst)
+	pk.item = item
+	return pk
+
+func drop_scroll(at: Vector2, stat: String) -> Pickup:
+	var pk := drop("scroll", at, 1, true)
+	pk.stat = stat if stat != "" and stat != "any" else G.STATS[G.rng.randi_range(0, 2)]
+	return pk
+
 func drop(kind: String, at: Vector2, value: int = 1, burst: bool = true) -> Pickup:
 	var pk := Pickup.new()
 	pk.setup(self, kind, at, value)
@@ -109,17 +166,19 @@ func drop(kind: String, at: Vector2, value: int = 1, burst: bool = true) -> Pick
 	add_ent(pk)
 	return pk
 
-func drop_gold(at: Vector2, amount: int) -> void:
+func drop_gold(at: Vector2, amount: int, burst: bool = true) -> void:
 	var n := clampi(int(ceil(amount / 12.0)), 1, 6)
 	var left := amount
 	for i in n:
 		var val := int(ceil(left / float(n - i)))
 		left -= val
-		drop("gold", at, val)
+		drop("gold", at + (Vector2.ZERO if burst else Vector2((i - n * 0.5) * 0.35, 0)), val, burst)
 
-## Breakables and other props struck by a melee swing.
-func hit_props(_r: Rect2, _dir: int, _power: float) -> void:
-	pass
+## Breakables and hidden walls struck by a melee swing or a blast.
+func hit_props(r: Rect2, dir: int, power: float) -> void:
+	for t: Thing in things:
+		if is_instance_valid(t) and not t.dead and (t.kind == "breakable" or t.kind == "hidden") and r.intersects(t.hit_rect()):
+			t.hit(dir, power)
 
 func on_mob_died(m: Mob, dir: int, crit: bool, item) -> void:
 	G.on_kill()
@@ -138,7 +197,20 @@ func on_mob_died(m: Mob, dir: int, crit: bool, item) -> void:
 		G.heal(G.max_hp * Items.affix_sum(item, "leech"))
 	if G.has_perk("feast"):
 		G.heal(G.max_hp * 0.015)
+	if m.loot_scroll != "":
+		drop_scroll(at, m.loot_scroll)
+	if m.loot_key:
+		drop("key", at, 1)
+	if m.loot_item != null:
+		drop_item(at, m.loot_item)
+	if G.curse > 0:
+		G.curse -= 1
+		G.hp_changed.emit()
+		if G.curse == 0:
+			toast(hero.position + Vector2(0, -44), "The curse lifts", Color(0.85, 0.6, 1.0))
 	mob_killed.emit(m)
+	if m.boss:
+		boss_slain.emit(m)
 
 func _on_pound(height: float) -> void:
 	var big := height >= K.FLOOR_CELLS
@@ -195,6 +267,48 @@ func _tick_traps() -> void:
 			traps.remove_at(i)
 		i -= 1
 
+func _tick_things() -> void:
+	if hero == null:
+		return
+	var best: Node = null
+	var best_d := 99.0
+	var k := things.size() - 1
+	while k >= 0:
+		var t: Thing = things[k]
+		if not is_instance_valid(t) or t.dead:
+			things.remove_at(k)
+			k -= 1
+			continue
+		var dx := absf(t.p.x - hero.p.x)
+		var dy := absf(t.p.y - hero.p.y)
+		var near := dx < 34.0 and dy < 22.0
+		t.visible = near
+		if t.light:
+			t.light.visible = dx < 22.0 and dy < 14.0
+		if near:
+			t.tick()
+			if t.radius > 0.0 and dx <= t.radius and dy < 2.2 and t.can_interact():
+				var d := dx + dy * 0.5
+				if d < best_d:
+					best_d = d
+					best = t
+		k -= 1
+	for e in ents:
+		if e is Pickup and is_instance_valid(e) and not e.dead and e.can_interact():
+			var d: float = absf(e.p.x - hero.p.x) + absf(e.p.y - hero.p.y) * 0.5
+			if absf(e.p.x - hero.p.x) < 1.1 and absf(e.p.y - hero.p.y) < 1.8 and d < best_d + 0.3:
+				best_d = d - 0.3
+				best = e
+	focus = best if hero.st != Hero.St.DEAD else null
+	if focus != null and hero.controllable() and Inp.pressed("interact", 6):
+		Inp.consume("interact")
+		focus.interact(hero)
+	# rooms seen, for the map
+	var ri := level.room_index(int(hero.p.x), int(hero.p.y - 0.5))
+	if ri >= 0 and not seen_rooms.has(ri):
+		seen_rooms[ri] = true
+		map_dirty = true
+
 # ------------------------------------------------------------------ simulation
 func _physics_process(_d: float) -> void:
 	if paused or level == null:
@@ -223,6 +337,7 @@ func _step() -> void:
 		k -= 1
 	_tick_traps()
 	fx.tick()
+	_tick_things()
 	var i := 0
 	while i < ents.size():
 		var e = ents[i]
@@ -233,8 +348,7 @@ func _step() -> void:
 			continue
 		e.tick()
 		i += 1
-	if level.version != _mask_version:
-		_refresh_mask()
+	lview.refresh()
 	ticked.emit()
 
 func hitstop(ticks: int) -> void:
@@ -284,6 +398,9 @@ func _update_camera(d: float, f: float) -> void:
 	var tli := tl.floor()
 	cam_frac = tl - tli
 	get_viewport().canvas_transform = Transform2D(0.0, -tli)
+	lview.set_camera(tl, Time.get_ticks_msec() * 0.001)
+	if hero and hero_light:
+		hero_light.position = hero.position + Vector2(0, -22)
 
 func cam_rect() -> Rect2:
 	return Rect2(cam - Vector2(K.VIEW_W, K.VIEW_H) * 0.5, Vector2(K.VIEW_W, K.VIEW_H))

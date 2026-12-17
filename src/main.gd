@@ -29,5 +29,20 @@ func _ready() -> void:
 	dev.main = self
 	add_child(dev)
 
-func _process(_d: float) -> void:
-	(screen.material as ShaderMaterial).set_shader_parameter("frac_px", world.cam_frac)
+var fade := 0.0
+var fade_to := 0.0
+
+func _process(d: float) -> void:
+	var m := screen.material as ShaderMaterial
+	m.set_shader_parameter("frac_px", world.cam_frac)
+	var fx := world.fx
+	m.set_shader_parameter("flash", Color(fx.flash_col.r, fx.flash_col.g, fx.flash_col.b, clampf(fx.flash, 0.0, 0.8)))
+	m.set_shader_parameter("hurt", fx.hurt_vignette)
+	var low := 0.0
+	if world.hero and G.max_hp > 0.0 and G.hp > 0.0 and G.hp / G.max_hp < 0.3:
+		low = 1.0 - G.hp / G.max_hp / 0.3
+	m.set_shader_parameter("low_hp", low)
+	m.set_shader_parameter("time", Time.get_ticks_msec() * 0.001)
+	fade = move_toward(fade, fade_to, d * 2.5)
+	m.set_shader_parameter("fade", fade)
+	m.set_shader_parameter("desat", 0.75 if (world.hero and world.hero.st == Hero.St.DEAD) else 0.0)

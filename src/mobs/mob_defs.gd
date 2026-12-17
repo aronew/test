@@ -39,6 +39,13 @@ const DEFS := {
 	"spitter": {"name": "Bile Root", "ai": "turret", "life": 195, "speed": 0.0, "turn": 0.0, "hw": 0.45, "hh": 1.2, "keep": 0.0,
 		"gold": 1.2, "rig": "spitter", "can_elite": false, "kb_res": 1.0, "detect_back": 15.0, "detect_up": 3.0, "detect_down": 3.0,
 		"skills": [{"id": "spit", "type": "shoot", "charge": 1.0, "cd": 1.7, "lock": 0.0, "reach": 12.5, "up": 1.5, "down": 1.5, "power": 18, "kb": 0.2, "speed": 0.3, "aimed": false, "both": true}]},
+	"bellwarden": {"name": "The Bellwarden", "ai": "melee", "boss": true, "life": 2400, "speed": 0.95, "turn": 0.4, "hw": 0.8, "hh": 2.9, "keep": 2.2,
+		"gold": 0.0, "rig": "boss", "can_elite": false, "kb_res": 1.0, "breach_res": 0.75, "detect_up": 12.0, "detect_down": 12.0, "detect_back": 30.0,
+		"skills": [
+			{"id": "toll", "type": "nova", "charge": 0.95, "cd": 6.5, "lock": 0.5, "reach": 16.0, "min": 5.5, "up": 5.0, "down": 2.0, "power": 13, "kb": 0.3, "both": true},
+			{"id": "leap", "type": "leap", "charge": 0.6, "cd": 5.0, "lock": 0.55, "reach": 11.0, "min": 4.5, "up": 3.0, "down": 1.0, "power": 20, "kb": 0.5, "dist": 10.0, "height": 3.2, "quake": true},
+			{"id": "slam", "type": "melee", "charge": 0.85, "cd": 3.4, "lock": 0.6, "reach": 3.8, "up": 2.0, "down": 0.3, "power": 24, "kb": 0.6, "quake": true},
+			{"id": "sweep", "type": "melee", "charge": 0.62, "cd": 1.5, "lock": 0.45, "reach": 4.3, "up": 1.0, "down": 0.3, "power": 17, "kb": 0.5, "lunge": 0.25}]},
 }
 
 # Which creature plays each generator kind, per biome group.

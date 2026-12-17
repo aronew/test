@@ -173,3 +173,96 @@ func _boom() -> void:
 
 func render_pos(f: float) -> Vector2:
 	return pp.lerp(p, f) * K.CELL
+
+# ------------------------------------------------------------------ visuals
+var _glow: Node2D
+var _trail: PackedVector2Array = PackedVector2Array()
+
+func _ready() -> void:
+	_glow = Node2D.new()
+	var m := CanvasItemMaterial.new()
+	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	m.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	_glow.material = m
+	add_child(_glow)
+	_glow.draw.connect(_draw_glow)
+
+func _process(_d: float) -> void:
+	if stuck == 0 and not dead:
+		_trail.append(global_position)
+		if _trail.size() > 7:
+			_trail.remove_at(0)
+	elif _trail.size() > 0:
+		_trail.remove_at(0)
+	queue_redraw()
+	_glow.queue_redraw()
+
+func _col() -> Color:
+	match kind:
+		"arrow": return Color(0.95, 0.9, 0.7)
+		"knife": return Color(0.85, 0.9, 1.0)
+		"bolt": return Color(1.0, 0.85, 0.5)
+		"bolt_e": return Color(1.0, 0.45, 0.3)
+		"glob": return Color(0.75, 1.0, 0.3)
+		"bomb", "firepot": return Color(1.0, 0.6, 0.2)
+		"frost": return Color(0.6, 0.9, 1.0)
+		"wave": return Color(1.0, 0.8, 0.4)
+	return Color.WHITE
+
+func _draw() -> void:
+	var d := v.normalized() if v.length() > 0.0001 else Vector2.RIGHT
+	var n := Vector2(-d.y, d.x)
+	var out := Color("0a0b16")
+	var cl := _col()
+	if reflected:
+		cl = Color(0.6, 1.0, 1.0)
+	match kind:
+		"arrow", "bolt", "bolt_e":
+			var ln := 9.0 if kind != "bolt" else 12.0
+			draw_line(-d * ln, d * 2.0, out, 3.0)
+			draw_line(-d * ln, d * 1.0, Color(0.55, 0.4, 0.3) if kind != "bolt_e" else Color(0.4, 0.2, 0.2), 1.0)
+			draw_colored_polygon(PackedVector2Array([d * 3.0, d * -1.0 + n * 1.6, d * -1.0 - n * 1.6]), cl)
+			draw_line(-d * ln, -d * (ln - 2.5) + n * 1.5, cl.darkened(0.2), 1.0)
+			draw_line(-d * ln, -d * (ln - 2.5) - n * 1.5, cl.darkened(0.2), 1.0)
+		"knife":
+			var a := age * 0.55 if stuck == 0 else 0.6
+			var kd := Vector2.from_angle(a)
+			draw_line(-kd * 4.0, kd * 4.5, out, 3.0)
+			draw_line(-kd * 3.5, -kd * 0.5, Color(0.4, 0.3, 0.3), 1.4)
+			draw_line(-kd * 0.5, kd * 4.0, cl, 1.4)
+		"glob":
+			var wob := 1.0 + sin(age * 0.6) * 0.15
+			draw_circle(Vector2.ZERO, 4.2, out)
+			draw_circle(Vector2.ZERO, 3.2 * wob, Color(0.45, 0.7, 0.15))
+			draw_circle(Vector2(-0.8, -0.8), 1.4, cl)
+		"bomb", "firepot":
+			draw_circle(Vector2.ZERO, 4.4, out)
+			draw_circle(Vector2.ZERO, 3.4, Color(0.2, 0.2, 0.26) if kind == "bomb" else Color(0.55, 0.3, 0.2))
+			draw_circle(Vector2(-1.0, -1.0), 1.0, Color(0.5, 0.5, 0.6))
+			var fl := (age / 3) % 2 == 0
+			if fuse > 0 and fuse < 30 and fl:
+				draw_circle(Vector2.ZERO, 3.4, Color(1.0, 0.4, 0.3))
+			draw_rect(Rect2(Vector2(-0.5, -6.0), Vector2(1.2, 2.0)), Color(1.0, 0.8, 0.3) if fl else Color(1.0, 0.5, 0.2))
+		"wave":
+			var sg := signf(v.x)
+			var hgt := 15.0 + sin(age * 0.7) * 2.0
+			draw_colored_polygon(PackedVector2Array([Vector2(-7 * sg, 11), Vector2(-2 * sg, -hgt * 0.5), Vector2(4 * sg, -hgt + 11), Vector2(7 * sg, 11)]), out)
+			draw_colored_polygon(PackedVector2Array([Vector2(-5 * sg, 10), Vector2(-1 * sg, -hgt * 0.4), Vector2(3.5 * sg, -hgt + 13), Vector2(5.5 * sg, 10)]), Color(0.75, 0.55, 0.3))
+			draw_colored_polygon(PackedVector2Array([Vector2(-1 * sg, 10), Vector2(2 * sg, -hgt * 0.3), Vector2(3.5 * sg, -hgt + 15), Vector2(4.5 * sg, 10)]), cl)
+		"frost":
+			draw_circle(Vector2.ZERO, 3.6, out)
+			draw_colored_polygon(PackedVector2Array([Vector2(0, -3), Vector2(3, 0), Vector2(0, 3), Vector2(-3, 0)]), cl)
+			draw_rect(Rect2(Vector2(-0.8, -0.8), Vector2(1.6, 1.6)), Color.WHITE)
+		_:
+			draw_circle(Vector2.ZERO, 3.0, out)
+			draw_circle(Vector2.ZERO, 2.0, cl)
+
+func _draw_glow() -> void:
+	var cl := _col()
+	var n := _trail.size()
+	for i in range(1, n):
+		var a := float(i) / float(n)
+		_glow.draw_line(_trail[i - 1] - global_position, _trail[i] - global_position, Color(cl.r, cl.g, cl.b, 0.35 * a), 1.0 + a * 1.5)
+	if stuck == 0 and kind in ["glob", "bomb", "firepot", "frost", "bolt_e", "bolt", "wave"]:
+		_glow.draw_circle(Vector2.ZERO, 7.0, Color(cl.r, cl.g, cl.b, 0.12))
+		_glow.draw_circle(Vector2.ZERO, 4.0, Color(cl.r, cl.g, cl.b, 0.18))

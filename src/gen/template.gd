@@ -211,8 +211,9 @@ static func variant(t: Dictionary, rng: Rng) -> Array:
 	for b: Dictionary in t["rnd"]:
 		if rng.chance(0.5):
 			var c: int = CH_WALL if b["kind"] == "add" else CH_AIR
-			for y: int in range(int(b["y"]), int(b["y"]) + int(b["h"])):
-				for x: int in range(int(b["x"]), int(b["x"]) + int(b["w"])):
+			# blocks may hang over the edge; only cells inside the template count
+			for y: int in range(maxi(int(b["y"]), 0), mini(int(b["y"]) + int(b["h"]), h)):
+				for x: int in range(maxi(int(b["x"]), 0), mini(int(b["x"]) + int(b["w"]), w)):
 					g[y * w + x] = c
 	var rows: Array = []
 	for y: int in h:

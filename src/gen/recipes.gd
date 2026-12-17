@@ -21,6 +21,8 @@ extends RefCounted
 ##       s.add_teleports(2)
 ## Keep the spine sacred: put content BETWEEN named nodes, never instead of them.
 ## Every random decision must go through s.rng.
+## Create one node per statement (no `a.chain(s.node(..)).chain(s.node(..))`): GDScript evaluates the
+## arguments of a chained call before its base, which would swap the uids of the two rooms.
 
 const BUILTIN_NAMES: Array = ["start", "standard", "boss", "transition"]
 
@@ -84,7 +86,10 @@ static func start(s: Variant, o: Dictionary = {}) -> void:
 	var st: Variant = s.node("Entrance", {"id": "start"})
 	var x: Variant = st.chain(s.cross("cross"))
 	x.chain(s.exit(_or(o, "exitA", "next-a"), {"id": "exitA"}))
-	x.chain(s.node("AbilityGate", {"id": "gateB", "lock": _or(o, "lockB", "ability-1")})).chain(s.exit(_or(o, "exitB", "next-b"), {"id": "exitB"}))
+	# one statement per node: GDScript evaluates the arguments of a chained call before its base,
+	# and node creation order decides the room uids
+	var gate: Variant = x.chain(s.node("AbilityGate", {"id": "gateB", "lock": _or(o, "lockB", "ability-1")}))
+	gate.chain(s.exit(_or(o, "exitB", "next-b"), {"id": "exitB"}))
 	var extra: int = 1 if s.rng.chance(float(p["extraCombatChance"])) else 0
 	s.add_rooms("Combat", int(p["combat"]) + extra, "start", ["exitA", "gateB"], 1)
 	s.branch_or_add_between(s.node("Treasure"), "start", ["exitA", "gateB"], 2)                  # multi-chest variant 5%
@@ -110,7 +115,8 @@ static func standard(s: Variant, o: Dictionary = {}) -> void:
 	var st: Variant = s.node("Entrance", {"id": "start"})
 	var x: Variant = st.chain(s.cross("cross"))
 	x.chain(s.exit(_or(o, "exitA", "next-a"), {"id": "exitA"}))
-	x.chain(s.node("KeyGate", {"id": "gate", "lock": "key"})).chain(s.exit(_or(o, "exitB", "next-b"), {"id": "exitB"}))
+	var gate: Variant = x.chain(s.node("KeyGate", {"id": "gate", "lock": "key"}))
+	gate.chain(s.exit(_or(o, "exitB", "next-b"), {"id": "exitB"}))
 	s.add_rooms("Combat", int(p["combat"]), "start", ["exitA", "gate"], 1)
 	var traps: Array = p["traps"]
 	var n_traps: int = s.rng.range_incl(int(traps[0]), int(traps[1]))

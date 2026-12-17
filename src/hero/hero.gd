@@ -50,6 +50,7 @@ var air_t := 0
 var input_dir := 0
 var hurt_t := 999
 var dodge_fx_cd := 0
+var rig: Node2D = null
 var vis_off := Vector2.ZERO    # visual-only offset that eases out (one-way pop-up, snaps)
 
 func _ready() -> void:

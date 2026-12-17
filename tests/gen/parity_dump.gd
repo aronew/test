@@ -25,7 +25,8 @@ static func r_setpiece(s: Variant, o: Dictionary) -> void:
 	var a: Variant = s.node("Entrance", {"id": "start"})
 	var c: Variant = a.chain(s.node("Combat", {"id": "c1", "template": o.get("tpl")}))
 	var x: Variant = c.chain(s.cross("x"))
-	x.chain(s.node("Combat", {"constraint": "NeverUp"})).chain(s.exit("n", {"id": "exitA"}))
+	var c2: Variant = x.chain(s.node("Combat", {"constraint": "NeverUp"}))
+	c2.chain(s.exit("n", {"id": "exitA"}))
 	x.chain(s.node("Treasure", {"constraint": "HorizontalOnly"}))
 	s.add_rooms("Combat", 3, "start", ["exitA"], 1)
 	s.add_between(s.node("Shop"), "start", ["exitA"], 2)
@@ -129,8 +130,11 @@ func _initialize() -> void:
 	var pools: Dictionary = {}
 	var raw: Dictionary = {}
 	var prep_ms: Dictionary = {}
+	var shipped: Dictionary = {}     # libraries of this project (packed with tools/gen/pack_templates.js)
 	for lib: String in spec["libs"]:
 		raw[lib] = LevelGen.load_library_file(spec["libs"][lib])
+		if String(spec["libs"][lib]).contains("/data/templates/"):
+			shipped[lib] = true
 		var t0: int = Time.get_ticks_usec()
 		pools[lib] = LevelGen.prepare(raw[lib])
 		prep_ms[lib] = float(Time.get_ticks_usec() - t0) / 1000.0
@@ -155,6 +159,8 @@ func _initialize() -> void:
 			var ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
 			if level["ok"]:
 				var err: String = _check_ext(level)
+				if err == "" and shipped.has(lib):
+					err = _check_markers(level)
 				if err != "":
 					problems.append(cname + ": " + err)
 			# the raw-templates path (no prepared pool) must give the same level; once per library
@@ -194,6 +200,54 @@ func _initialize() -> void:
 static func _strip(level: Dictionary) -> Dictionary:
 	level.erase("ext")
 	return level
+
+
+# What pack_templates.js promises about the shipped libraries, checked on the finished level (random blocks
+# applied, unused links walled): every marker can be built where it is.
+static func _check_markers(level: Dictionary) -> String:
+	var w: int = level["w"]
+	var cells: PackedByteArray = level["ext"]["cells"]
+	var doorway: Dictionary = {}     # cell index -> true, both sides of every connection
+	for d: Dictionary in level["ext"]["doors"]:
+		var along_x: bool = d["side"] == "T" or d["side"] == "B"
+		for i: int in int(d["size"]):
+			var ox: int = i if along_x else 0
+			var oy: int = 0 if along_x else i
+			doorway[(int(d["y"]) + oy) * w + int(d["x"]) + ox] = true
+			doorway[(int(d["cy"]) + oy) * w + int(d["cx"]) + ox] = true
+	for m: Dictionary in level["ext"]["markers"]:
+		var x: int = m["x"]
+		var y: int = m["y"]
+		var mw: int = int(m.get("w", 1))
+		var mh: int = int(m.get("h", 1))
+		var where: String = "%s at %d,%d (room %s)" % [m["type"], x, y, str(m["room"])]
+		for i: int in mw:
+			if doorway.has(y * w + x + i):
+				return where + " is in a doorway"
+		if m["type"] == "BreakableFloor":
+			for i: int in mw:
+				if cells[y * w + x + i] != 35:
+					return where + " is not solid"
+				var opens: bool = false
+				for j: int in range(1, mh + 1):
+					if cells[(y + j) * w + x + i] != 35:
+						opens = true
+				if not opens:
+					return where + " has no space below"
+				if cells[(y - 1) * w + x + i] == 35:
+					return where + " is covered"
+		elif m["type"] == "Spikes":
+			for i: int in mw:
+				var below: int = cells[(y + 1) * w + x + i]
+				if cells[y * w + x + i] != 46 or (below != 35 and below != 61):
+					return where + " has a cell without air or without a floor"
+		else:
+			var below: int = cells[(y + 1) * w + x]
+			if cells[y * w + x] != 46 or (below != 35 and below != 61):
+				return where + " does not stand on a floor"
+			if cells[(y - 1) * w + x] == 35 or cells[(y - 2) * w + x] == 35:
+				return where + " has no headroom"
+	return ""
 
 
 # The "ext" block is not part of the kit; check it against the grid instead.

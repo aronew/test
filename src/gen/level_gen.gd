@@ -83,6 +83,22 @@ static func clear_pool_cache() -> void:
 
 
 # ---------------------------------------------------------------------------
+# Recipes
+# ---------------------------------------------------------------------------
+
+## Register an extra recipe under a name, for every later build(). Call it during startup, from the main
+## thread, before any generator thread runs. (Per call and thread-safe: pass opts.recipes instead.)
+##   fn: func(s: Struct, o: Dictionary) -> void     see recipes.gd for how to write one
+static func register_recipe(name: String, fn: Callable) -> void:
+	Recipes.register(name, fn)
+
+
+## Names build() accepts in opts.recipe (built-ins plus registered ones).
+static func recipe_names() -> Array:
+	return Recipes.names()
+
+
+# ---------------------------------------------------------------------------
 # Level
 # ---------------------------------------------------------------------------
 
@@ -103,11 +119,40 @@ static func clear_pool_cache() -> void:
 ##                           minTotal, eliteWanderChance, extraElites
 ##
 ## Returns, on success (same keys and values as the kit's level JSON, plus "ext"):
-##   ok:true, seed (the seed actually used: seed + 7919 * seedRetries), recipe, group, w, h,
-##   grid: Array of h Strings of w chars, rooms, mobBudget, platforms, mobs, loot,
-##   stats: {tries, mapsMade, maxRepeat, errors}, seedRetries, ext
+##   ok          true
+##   seed        the seed actually used: opts.seed + 7919 * seedRetries
+##   recipe, group   as passed
+##   w, h        size of the merged map in cells (room bounds plus a 15-cell solid border)
+##   grid        Array of h Strings of w chars: '#' wall, '.' air, '=' one-way platform, 'H' ladder,
+##               'r' roll-only gap, 'i' invisible wall, '/' '\' slopes
+##   rooms       [{uid, id, type, template, x, y, w, h, depth, hidden, parent, exitTo, lock}] in placement order
+##                 uid       unique int per room (creation order in the recipe; gaps are normal)
+##                 id        String for the recipe's named nodes ("start", "cross", "exitA", ...), else null
+##                 type      room type: Entrance, Exit, Combat, Corridor, Teleport, Treasure, PaidTreasure,
+##                           CursedTreasure, Shop, Merchant, Healing, Trap, Boss, EliteRoom, KeyGate, AbilityGate, HiddenDoor
+##                 template  template id; ends with "~f" when the mirrored copy was used
+##                 x, y, w, h  the room's rectangle in level cells
+##                 depth     rooms between this one and the entrance;  parent: uid of the room it hangs off (null for the entrance)
+##                 hidden    true for rooms behind a hidden door (not on the map until found; no generated enemies)
+##                 exitTo    Exit rooms: where the exit leads;  lock: gate rooms: "key" / "ability-..." (else null)
+##   mobs        [{kind, x, y, room, tier, elite, canBeElite}]  x, y = the cell the enemy stands in (flyers: up to 3 above the floor)
+##   mobBudget   the level's enemy budget;  platforms: number of enemy platforms found
+##   loot        [{type, x, y, room}] every template marker in level cells: Start, ExitDoor, Teleporter, Chest, PaidChest,
+##               CursedChest, Merchant, HealFountain, BossSpot, EliteSpot, KeyLock, AbilityLock, HiddenDoor, Spikes,
+##               BreakableFloor, RandomLoot
+##   stats       {tries, mapsMade, maxRepeat, errors:{room type: failed placements}}
+##   seedRetries 0..2
+##   ext         extras that are not in the kit's JSON:
+##                 cells    PackedByteArray, w*h, row-major ASCII codes of `grid` (cells[y * w + x])
+##                 markers  like `loot`, plus w, h and any custom marker fields. (x, y) is the top-left cell. In the shipped
+##                          libraries: Spikes are 1-4 wide; BreakableFloor is 1-2 wide and h = 1-2 cells of solid floor to
+##                          break; every other marker is 1x1, the air cell an object stands in (floor right below)
+##                 doors    [{from, to, side, size, x, y, cx, cy}] one per parent -> child connection: `side` of the parent room
+##                          ("L","R","T","B"), opening of `size` cells starting at (x, y) on the parent's border and (cx, cy) on
+##                          the child's; it runs downward for L/R and rightward for T/B
 ## On failure (no map after 3 seeds):
 ##   ok:false, stats:{errors, tries}, struct:[room tree of the last attempt], seedRetries:2
+## A failed level costs up to 3 * maps * maxTries tries; pick another seed (or a smaller recipe) when it happens.
 static func build(opts: Dictionary) -> Dictionary:
 	var pool: Variant = opts.get("pool")
 	if not (pool is Dictionary):
@@ -120,7 +165,8 @@ static func build(opts: Dictionary) -> Dictionary:
 	var level: Dictionary = {}
 	for k: int in SEED_RETRIES + 1:
 		level = _build_once(opts, pool, seed + k * 7919, uid)
-		if level["ok"] or k == SEED_RETRIES:
+		# "error" = a bad call (unknown recipe, empty recipe): another seed cannot help
+		if level["ok"] or k == SEED_RETRIES or level.has("error"):
 			level["seedRetries"] = k
 			break
 	return level
@@ -186,12 +232,14 @@ static func _build_once(opts: Dictionary, pool: Dictionary, seed: int, uid: Arra
 				if not copied:
 					cells = cells.duplicate()
 					copied = true
+				# a block may hang over the template's edge (the kit's own generator emits a few):
+				# only the cells inside the room count, exactly as in the kit
 				var c: int = CH_WALL if b["kind"] == "add" else CH_AIR
-				var bx: int = b["x"]
-				var bw: int = b["w"]
-				for y: int in range(int(b["y"]), int(b["y"]) + int(b["h"])):
-					var o: int = y * rw + bx
-					for x: int in bw:
+				var bx0: int = maxi(int(b["x"]), 0)
+				var bx1: int = mini(int(b["x"]) + int(b["w"]), rw)
+				for y: int in range(maxi(int(b["y"]), 0), mini(int(b["y"]) + int(b["h"]), rh)):
+					var o: int = y * rw
+					for x: int in range(bx0, bx1):
 						cells[o + x] = c
 		for y: int in rh:
 			var src: int = y * rw
@@ -269,8 +317,11 @@ static func _build_once(opts: Dictionary, pool: Dictionary, seed: int, uid: Arra
 	for y: int in h:
 		grid_rows.append(grid.slice(y * w, (y + 1) * w).get_string_from_ascii())
 
+	var recipe_name: Variant = opts.get("recipe")
+	if recipe_name is Callable:
+		recipe_name = String(recipe_name.get_method())
 	return {
-		"ok": true, "seed": seed, "recipe": opts.get("recipe"), "group": opts.get("group"), "w": w, "h": h, "grid": grid_rows,
+		"ok": true, "seed": seed, "recipe": recipe_name, "group": opts.get("group"), "w": w, "h": h, "grid": grid_rows,
 		"rooms": rooms_out, "mobBudget": m["budget"], "platforms": m["platforms"],
 		"mobs": m["mobs"], "loot": loot,
 		"stats": {"tries": g["stats"]["tries"], "mapsMade": g["mapsMade"], "maxRepeat": g["repeats"], "errors": g["stats"]["errors"]},

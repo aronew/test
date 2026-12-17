@@ -33,6 +33,51 @@ var depth := 0
 var loot_level := 1
 var run_ticks := 0
 var godmode := false
+var curse := 0                # kills left before the curse lifts; any hit is fatal while cursed
+# ---- kept between runs (user://gloamfall.save)
+var bank := 0                 # motes banked at altars
+var unlocks: Array = []
+var best_depth := 0
+var wins := 0
+var runs := 0
+var settings := {"master": 0.8, "music": 0.7, "sfx": 0.9, "shake": 1.0, "fullscreen": false}
+
+const SAVE_PATH := "user://gloamfall.save"
+const UNLOCKS := {
+	"phial3": {"name": "Third Phial", "text": "Carry one more healing phial.", "cost": 25},
+	"rune": {"name": "Sunder Rune", "text": "Breaks the rune seals that bar side vaults.", "cost": 35},
+	"purse": {"name": "Deep Purse", "text": "Begin each run with 400 brass.", "cost": 20},
+	"arsenal": {"name": "Wanderer's Arsenal", "text": "Begin with a random melee weapon instead of the saber.", "cost": 30},
+	"quiver": {"name": "Second Wind", "text": "Begin each run with a random skill.", "cost": 30},
+	"phial4": {"name": "Fourth Phial", "text": "Carry yet another healing phial.", "cost": 60, "needs": "phial3"},
+	"vigor": {"name": "Old Vigor", "text": "+15% maximum health.", "cost": 45},
+	"keeper": {"name": "Brass Keeper", "text": "Keep a fifth of your brass when you fall.", "cost": 40},
+}
+
+func has_unlock(id: String) -> bool:
+	return unlocks.has(id)
+
+func save_game() -> void:
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"bank": bank, "unlocks": unlocks, "best_depth": best_depth, "wins": wins, "runs": runs, "difficulty": difficulty, "settings": settings, "kept_gold": kept_gold}))
+
+func load_game() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+	var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if d is Dictionary:
+		bank = int(d.get("bank", 0))
+		unlocks = d.get("unlocks", [])
+		best_depth = int(d.get("best_depth", 0))
+		wins = int(d.get("wins", 0))
+		runs = int(d.get("runs", 0))
+		difficulty = int(d.get("difficulty", 0))
+		kept_gold = int(d.get("kept_gold", 0))
+		for k in (d.get("settings", {}) as Dictionary):
+			settings[k] = d["settings"][k]
+
+var kept_gold := 0
 
 func _ready() -> void:
 	rng.randomize()
@@ -50,10 +95,21 @@ func new_run(seed_value: int = 0) -> void:
 	loot_level = 1
 	run_ticks = 0
 	perks = []
-	phials_max = 2
+	curse = 0
+	gold = kept_gold + (400 if has_unlock("purse") else 0)
+	kept_gold = 0
+	phials_max = 2 + (1 if has_unlock("phial3") else 0) + (1 if has_unlock("phial4") else 0)
 	phials = phials_max
-	weapons = [Items.make("saber", 1), Items.make("bow", 1)]
+	var melee := "saber"
+	if has_unlock("arsenal"):
+		var ids: Array = Items.ids_of(["melee"])
+		melee = String(ids[rng.randi_range(0, ids.size() - 1)])
+	weapons = [Items.make(melee, 1), Items.make("bow", 1)]
 	skills = [null, null]
+	if has_unlock("quiver"):
+		var sk: Array = Items.ids_of(["skill"])
+		skills[0] = Items.make(String(sk[rng.randi_range(0, sk.size() - 1)]), 1)
+	runs += 1
 	recalc()
 	hp = max_hp
 	rally = 0.0
@@ -112,6 +168,8 @@ func heal(amount: float) -> void:
 func damage_hero(amount: float, tick: int) -> float:
 	if godmode:
 		return 0.0
+	if curse > 0:
+		amount = hp + 1.0
 	var dmg := minf(amount, hp) if hp > 0.0 else 0.0
 	hp -= amount
 	if hp <= 0.0:

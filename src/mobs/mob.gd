@@ -60,10 +60,12 @@ var loot_gold := 0
 var loot_motes := 0
 var loot_item = null
 var loot_scroll := ""
+var loot_key := false
 var cast_speed := 1.0
 var hurt_dir := 0
 var anim_t := 0.0
 var sleeping := false
+var rig: Node2D = null
 var last_dot_item = null
 
 func setup(w: World, id_: String, at: Vector2, tier_: int = 1, elite_: bool = false) -> void:
@@ -76,6 +78,7 @@ func setup(w: World, id_: String, at: Vector2, tier_: int = 1, elite_: bool = fa
 	elite = elite_
 	hw = float(def["hw"])
 	hh = float(def["hh"])
+	boss = bool(def.get("boss", false))
 	speed = float(def["speed"])
 	var base := float(def["life"])
 	if elite:
@@ -423,6 +426,23 @@ func _release() -> void:
 			Sfx.play("mob_swing", -3.0)
 			if h and area.intersects(h.rect()):
 				h.hurt(power(d), p.x, float(d["kb"]), self)
+			if bool(d.get("quake", false)):
+				_quake(p + Vector2(facing * float(d["reach"]) * 0.7, 0.0), power(d) * 0.6)
+			_end_cast(d)
+		"nova":
+			world.fx.nova(center(), 5.0 * K.CELL, Color(1.0, 0.85, 0.4))
+			world.add_shake(0.5)
+			Sfx.play("bell", 0.0)
+			_quake(p, power(d))
+			if enraged and h:
+				for i in 4:
+					var fx_ := h.p.x + (i - 1.5) * 2.4
+					var drop := Shot.new()
+					drop.setup(world, "mob", Vector2(fx_, h.p.y - 9.0 - i * 1.5), Vector2(0, 0.16), {"kind": "bolt_e", "life": 160, "radius": 0.3})
+					drop.dmg = power(d)
+					drop.kb = 0.2
+					drop.owner_mob = self
+					world.add_shot(drop)
 			_end_cast(d)
 		"shoot":
 			var dirs := [facing]
@@ -541,7 +561,22 @@ func _t_leap() -> void:
 		v = Vector2.ZERO
 		on_ground = true
 		world.fx.dust(p, 6, Vector2(0, -0.3))
+		if bool(d.get("quake", false)):
+			_quake(p, power(d) * 0.6)
 		_end_cast(d)
+
+## Two shock waves that run along the floor, away from `at`. Jump them or roll through.
+func _quake(at: Vector2, dmg: float) -> void:
+	world.fx.quake(at)
+	world.add_shake(0.5)
+	Sfx.play("thud", 0.0)
+	for dr: int in [-1, 1]:
+		var s := Shot.new()
+		s.setup(world, "mob", at + Vector2(dr * 0.8, -0.45), Vector2(dr * 0.2, 0.0), {"kind": "wave", "life": 70, "radius": 0.42})
+		s.dmg = dmg
+		s.kb = 0.3
+		s.owner_mob = self
+		world.add_shot(s)
 
 func _t_dash() -> void:
 	var d: Dictionary = cur["d"]
@@ -622,7 +657,7 @@ func take_hit(info: Dictionary) -> float:
 		bump.x += dir * float(info.get("kb", 0.1)) * (1.0 - kb_res())
 		if st == St.IDLE or st == St.RECOVER:
 			ai_lock = maxi(ai_lock, 5)
-	if elite and not enraged and hp < max_hp * 0.55:
+	if (elite or boss) and not enraged and hp < max_hp * 0.55:
 		_enrage()
 	return dmg
 
