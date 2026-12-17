@@ -86,6 +86,7 @@ headless; add `--gfx` for tests that save screenshots to `out/` (needs `xvfb-run
 | `audit` | 42 generated stages: nothing in walls, nothing floating, keys for locks, exits present |
 | `soak` | a bot plays each area through the real run loop looking for script errors and stuck states |
 | `flow`, `bossrun` | title → play → shop → next area → death → new run → boss → victory |
+| `realinput` | real keyboard, mouse and gamepad events through the menus and in play (the other tests use a virtual pad) |
 | `audio` | every sound the code asks for exists, music loops |
 | `perf` | script time per frame on a crowded screen (headless, so without GPU cost) |
 | `stage`, `fxshots`, `zoo`, `poses` | screenshots for visual review |

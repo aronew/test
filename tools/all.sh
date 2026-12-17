@@ -22,6 +22,7 @@ if [ "$1" != "--quick" ]; then
   run audit 500
   run soak 590 --secs=60
 fi
+run realinput 180 --gfx
 run flow 300 --gfx
 run bossrun 280 --gfx
 for b in undercroft cistern foundry belfry; do
