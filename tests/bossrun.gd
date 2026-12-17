@@ -27,7 +27,17 @@ func run(h) -> void:
 	h.expect("exit sealed while the boss lives", ex != null and not ex.can_interact())
 	print("    boss tier %d hp %d, hero hp %d" % [w.boss.tier, int(w.boss.max_hp), int(G.max_hp)])
 	G.godmode = true
-	h.hero.teleport(w.boss.p + Vector2(-6.0, 0.0))
+	# stand on the boss's own floor, in plain sight (arenas differ: six cells to the left may be a pit or a wall)
+	var L := w.level
+	var spot: Vector2 = w.boss.p + Vector2(-6.0, 0.0)
+	for off: float in [-6.0, 6.0, -4.0, 4.0, -8.0, 8.0, -3.0, 3.0]:
+		var x: float = w.boss.p.x + off
+		var gy := float(L.ground_y(int(floor(x)), int(floor(w.boss.p.y - 0.5))))
+		if absf(gy - w.boss.p.y) < 0.6 and not L.solid(int(floor(x)), int(floor(gy - 0.5))) and L.los(w.boss.center(), Vector2(x, gy - 0.8)):
+			spot = Vector2(x, gy)
+			break
+	print("    run seed %d, hero placed %.1f cells from the boss" % [run.run_seed, spot.x - w.boss.p.x])
+	h.hero.teleport(spot)
 	w.cam = h.hero.p * K.CELL
 	await h.until(func(): return run.boss_started, 300)
 	h.expect("boss fight starts when seen", run.boss_started)
