@@ -17,7 +17,14 @@ func tap(code: Key, hold: int = 3) -> void:
 	key(code, false)
 	await h.ticks(3)
 
+## Menu rectangles are in the 1280x720 canvas; events arrive in window pixels.
+func to_window(pos: Vector2) -> Vector2:
+	var ws := Vector2(DisplayServer.window_get_size())
+	var k := minf(ws.x / 1280.0, ws.y / 720.0)
+	return (ws - Vector2(1280, 720) * k) * 0.5 + pos * k
+
 func mouse_move(pos: Vector2) -> void:
+	pos = to_window(pos)
 	var e := InputEventMouseMotion.new()
 	e.position = pos
 	e.global_position = pos
@@ -25,6 +32,7 @@ func mouse_move(pos: Vector2) -> void:
 
 func click(pos: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
 	mouse_move(pos)
+	pos = to_window(pos)
 	await h.ticks(2)
 	for down in [true, false]:
 		var e := InputEventMouseButton.new()
@@ -106,11 +114,14 @@ func run(hh) -> void:
 	await h.ticks(40)
 	key(KEY_D, false)
 	var moved_r := hero.p.x - x0
+	var faced_r := hero.facing == 1
+	var x_mid := hero.p.x
 	key(KEY_A, true)
 	await h.ticks(40)
 	key(KEY_A, false)
 	await h.ticks(10)
-	h.expect("D runs right, A runs left", moved_r > 1.5 and hero.p.x < x0 + moved_r - 1.0)
+	# the start room is random: one side may be a wall, so ask for the turn and for ground covered either way
+	h.expect("D faces and runs right, A left", faced_r and hero.facing == -1 and moved_r >= 0.0 and hero.p.x <= x_mid and maxf(moved_r, x_mid - hero.p.x) > 1.5)
 	key(KEY_SPACE, true)
 	await h.ticks(6)
 	var up := not hero.on_ground and hero.v.y < 0.0
@@ -129,6 +140,7 @@ func run(hh) -> void:
 	h.expect("left mouse strikes", hero.combat.swing_seq > seq)
 	var rolled := [false]
 	hero.roll_started.connect(func(): rolled[0] = true)
+	await h.shot("input_play")
 	await tap(KEY_SHIFT)
 	await h.ticks(10)
 	h.expect("Shift rolls", rolled[0])
@@ -137,6 +149,7 @@ func run(hh) -> void:
 	await tap(KEY_ESCAPE)
 	await h.ticks(15)
 	h.expect("Esc pauses", scr.mode == "pause" and h.world.paused)
+	await h.shot("input_pause")
 	var tick0: int = h.world.tick
 	await h.ticks(20)
 	h.expect("the world stands still while paused", h.world.tick == tick0)
@@ -146,6 +159,7 @@ func run(hh) -> void:
 	await tap(KEY_TAB)
 	await h.ticks(15)
 	h.expect("Tab opens the map", scr.mode == "map")
+	await h.shot("input_map")
 	await tap(KEY_TAB)
 	await h.ticks(15)
 	h.expect("Tab closes it", scr.mode == "")
@@ -156,7 +170,13 @@ func run(hh) -> void:
 	await h.ticks(40)
 	stick(JOY_AXIS_LEFT_X, 0.0)
 	await h.ticks(10)
-	h.expect("left stick runs", hero.p.x > x1 + 1.5)
+	if hero.p.x < x1 + 1.5:            # a wall on that side: try the other way
+		x1 = hero.p.x
+		stick(JOY_AXIS_LEFT_X, -1.0)
+		await h.ticks(40)
+		stick(JOY_AXIS_LEFT_X, 0.0)
+		await h.ticks(10)
+	h.expect("left stick runs", absf(hero.p.x - x1) > 1.5)
 	h.expect("prompts switch to gamepad names", Inp.using_pad)
 	await pad(JOY_BUTTON_A, 6, false)
 	var up2 := not hero.on_ground and hero.v.y < 0.0
