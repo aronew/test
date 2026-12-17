@@ -127,8 +127,15 @@ static func populate(world: World, built: Dictionary) -> void:
 			"HealFountain":
 				world.add_thing(Thing.make(world, "fountain", at, {}))
 				if String(spec["recipe"]) == "transition":
-					var ax := mx + (4 if not L.solid(mx + 4, int(gy) - 1) else -4)
-					world.add_thing(Thing.make(world, "altar", Vector2(ax + 0.5, float(L.ground_y(ax, my))), {}))
+					var ax := mx + 2
+					for dx: int in [4, -4, 5, -5, 3, -3, 6, -6, 7, -7]:
+						var tx := mx + dx
+						if int(L.ground_y(tx, my)) == int(gy) and _floor_free(L, tx, int(gy) - 1) and not L.solid(tx, int(gy) - 2):
+							ax = tx
+							break
+					world.add_thing(Thing.make(world, "altar", Vector2(ax + 0.5, gy), {}))
+					for dx in range(-1, 2):
+						taken[Vector2i(ax + dx, int(gy) - 1)] = true
 			"ExitDoor":
 				var to := str(room.get("exitTo"))
 				var ex: Dictionary = (spec.get("exits", {}) as Dictionary).get(to, (spec.get("exits", {}) as Dictionary).get("next-a", {}))
@@ -210,7 +217,17 @@ static func populate(world: World, built: Dictionary) -> void:
 		var def: Dictionary = MobDefs.def(id)
 		var cx := int(mm["x"])
 		var cy := int(mm["y"])
-		var at := Vector2(cx + 0.5, cy + 0.5) if def.get("fly", false) else Vector2(cx + 0.5, float(L.ground_y(cx, cy)))
+		var at := Vector2(cx + 0.5, float(L.ground_y(cx, cy)))
+		if def.get("fly", false):
+			# flyers hover in open air: slide down from the generator's cell until the body fits
+			var fy := cy
+			var tries := 0
+			while tries < 6 and (L.solid(cx, fy) or L.solid(cx, fy - 1)):
+				fy += 1
+				tries += 1
+			if L.solid(cx, fy) or L.solid(cx, fy - 1):
+				continue
+			at = Vector2(cx + 0.5, fy + 0.95)
 		if at.distance_to(start) < 9.0:
 			continue
 		var elite := bool(mm.get("elite", false)) and bool(def.get("can_elite", true))

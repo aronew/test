@@ -281,11 +281,11 @@ func _draw_boss() -> void:
 	var b := world.boss
 	if b == null or not is_instance_valid(b):
 		return
-	var w := 620.0
-	var at := Vector2(640 - w * 0.5, 720 - 56 + (1.0 - boss_a) * 30.0)
+	var w := 520.0
+	var at := Vector2(650 - w * 0.5, 720 - 56 + (1.0 - boss_a) * 30.0)
 	var a := boss_a
 	var name_s := String(b.def.get("name", "")).to_upper()
-	UiKit.text(self, Vector2(640, at.y - 34), name_s, 30, Color(UiKit.PALE.r, UiKit.PALE.g, UiKit.PALE.b, a), 0)
+	UiKit.text(self, Vector2(650, at.y - 34), name_s, 30, Color(UiKit.PALE.r, UiKit.PALE.g, UiKit.PALE.b, a), 0)
 	var r := Rect2(at, Vector2(w, 16))
 	draw_rect(r.grow(4.0), Color(UiKit.BRASS_D.r, UiKit.BRASS_D.g, UiKit.BRASS_D.b, a))
 	draw_rect(r.grow(2.0), Color(UiKit.INK.r, UiKit.INK.g, UiKit.INK.b, a))

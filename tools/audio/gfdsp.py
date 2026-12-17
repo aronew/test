@@ -624,6 +624,21 @@ def gated_rms(x, win=0.4, gate=-12.0):
     return float(np.sqrt(blocks[keep].mean()))
 
 
+def event_level(x, win=0.05):
+    """Level of a layer's events: 90th percentile of 50 ms block RMS over the blocks within 25 dB of the
+    loudest one. Works for sustained pads and for sparse percussion alike (unlike a long-window RMS)."""
+    p = np.mean(np.square(x), axis=0) if x.ndim == 2 else np.square(x)
+    w = secs(win)
+    h = w // 2
+    c = np.concatenate(([0.0], np.cumsum(p)))
+    idx = np.arange(0, len(p) - w, h)
+    if len(idx) < 4:
+        return rms(x)
+    blocks = (c[idx + w] - c[idx]) / w
+    act = blocks[blocks > blocks.max() * 10 ** (-25.0 / 10.0)]
+    return float(np.sqrt(np.quantile(act, 0.9)))
+
+
 def _slide_min(x, w, circular):
     """Centred sliding minimum of width 2w+1."""
     n = len(x)
@@ -653,15 +668,20 @@ def _box(x, w, circular):
     return (c[2 * w + 1:] - c[:-2 * w - 1])[:n] / (2 * w + 1)
 
 
-def limiter(x, ceiling=0.8, look=0.005, circular=True):
+def limiter(x, ceiling=0.8, look=0.005, circular=True, stats=None):
     """Look-ahead peak limiter: sliding-minimum gain curve smoothed by two box filters."""
     pk = np.max(np.abs(x), axis=0) if x.ndim == 2 else np.abs(x)
     need = np.minimum(1.0, ceiling / np.maximum(pk, 1e-9))
     if need.min() >= 1.0:
+        if stats is not None:
+            stats.update(max_reduction_db=0.0, pct_limited=0.0)
         return x
     w = secs(look)
     g = _slide_min(need, 2 * w, circular)
     g = _box(_box(g, w, circular), w, circular)
+    if stats is not None:
+        stats["max_reduction_db"] = -db(g.min())
+        stats["pct_limited"] = 100.0 * float(np.mean(g < 0.944))     # share of time with > 0.5 dB reduction
     return x * g
 
 

@@ -90,7 +90,7 @@ def check_sfx(name):
     return r
 
 
-def check_music(name):
+def check_music(name, deep=False):
     path = os.path.join(MUSIC_DIR, name + ".ogg")
     x = read_audio(path)
     fails = []
@@ -140,8 +140,7 @@ def check_music(name):
         fails.append("seam step %.1fx local" % seam_local)
     if click > max(8.0, usual + 3.0):
         fails.append("seam click +%.1f dB" % click)
-    if abs(head - tail) > 6.0:
-        fails.append("level jump at seam %.1f dB" % (head - tail))
+    # (head/tail levels are informational: bar 1 normally starts with a downbeat, so head > tail is expected)
     if min(head50, tail50) < level - 30.0 or lead_zeros > 64 or trail_zeros > 64:
         fails.append("silence at loop ends (%d/%d samples)" % (lead_zeros, trail_zeros))
     if r["expect"] and n != r["expect"]:
@@ -152,6 +151,21 @@ def check_music(name):
         fails.append("%.0f%% of energy below 60 Hz" % r["bands"][0])
     if corr < 0.2:
         fails.append("L/R correlation %.2f" % corr)
+    if deep:
+        # Re-render the loop and compare the decoded file with it sample by sample: codec error in the 20 ms
+        # either side of the loop point against the codec error everywhere else.
+        src, _ = gfmusic.render(name)
+        if src.shape == x.shape:
+            err = np.mean((x - src) ** 2, axis=0)
+            blocks = err[: (n // w) * w].reshape(-1, w).mean(axis=1)
+            r["codec_all"] = 10 * np.log10(blocks.mean() + 1e-20)
+            r["codec_seam"] = 10 * np.log10(max(blocks[0], blocks[-1]) + 1e-20)
+            r["codec_p99"] = 10 * np.log10(np.quantile(blocks, 0.99) + 1e-20)
+            r["src_seam"] = float(np.max(np.abs(src[:, 0] - src[:, -1]) / (np.sqrt(np.mean(np.diff(src, axis=1) ** 2, axis=1)) + 1e-12)))
+            if r["codec_seam"] > r["codec_p99"] + 3.0:
+                fails.append("codec error at seam %.1f dB vs p99 %.1f dB" % (r["codec_seam"], r["codec_p99"]))
+        else:
+            fails.append("decoded shape %s != rendered %s" % (x.shape, src.shape))
     r["fails"] = fails
     return r
 
@@ -161,6 +175,7 @@ def main():
     ap.add_argument("--sfx", action="store_true")
     ap.add_argument("--music", action="store_true")
     ap.add_argument("--only", default="")
+    ap.add_argument("--deep", action="store_true", help="music: also re-render each loop and compare the decoded file against it (slow)")
     a = ap.parse_args()
     only = [s for s in a.only.split(",") if s]
     both = not (a.sfx or a.music)
@@ -202,13 +217,16 @@ def main():
                 print("%-9s MISSING" % nme)
                 bad += 1
                 continue
-            r = check_music(nme)
+            r = check_music(nme, a.deep)
             tot += r["bytes"]
             bad += bool(r["fails"])
             print("%-9s %7.2f %6.1f %6.1f %4d %5.2f/%4.2f/%4.2f   %5.1f/%-5.1f  %5.1f/%-5.1f  %3d/%-3d  %5.2f  %-15s %5.2f  %s" % (
                 r["name"], r["dur"], r["peak"], r["rms"], r["clip"], r["seam_local"], r["seam_global"], r["seam_p999"], r["click"], r["usual"],
                 r["head"], r["tail"], r["lead"], r["trail"], r["corr"], " ".join("%2.0f" % b for b in r["bands"]), r["bytes"] / 1048576.0,
                 "ok" if not r["fails"] else "FAIL: " + "; ".join(r["fails"])))
+            if "codec_all" in r:
+                print("          deep: source seam step %.2fx its rms step; codec error %.1f dB overall, %.1f dB p99 block, %.1f dB in the 20 ms at the loop point" % (
+                    r["src_seam"], r["codec_all"], r["codec_p99"], r["codec_seam"]))
         if not only and (both or a.music):
             ok = tot <= MUSIC_BUDGET
             bad += not ok

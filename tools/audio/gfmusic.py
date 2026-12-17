@@ -8,7 +8,7 @@ TRACKS maps name -> (builder, loop_length_in_samples).
 import numpy as np
 
 import gfdsp
-from gfdsp import (SR, TAU, bp, bronze_bell, cfilt, db, decay, env, fade, fastlen, fm_bell, fresp, gated_rms, hp, hz, limiter,
+from gfdsp import (SR, TAU, bp, bronze_bell, cfilt, db, decay, env, event_level, fade, fastlen, fm_bell, fresp, hp, hz, limiter,
                    lin, lp, modal, note, perc, pluck, reverb_ir, rms, rng_for, sat, sat_os, saw, sec, secs, sine, square,
                    supersaw, svf, sweep_bank)
 from gfsfx import nburst, nrm, nz, thump
@@ -56,14 +56,14 @@ class Song:
             at = 0
 
     def mix(self, buf, level, rev=0.0, dly=0.0, name=""):
-        """Bring a finished layer to `level` dBFS (RMS over its active part) and add it with sends."""
-        g = lin(level) / (gated_rms(buf) + 1e-12)
+        """Bring a finished layer to `level` dBFS (event level, see gfdsp.event_level) and add it with sends."""
+        g = lin(level) / (event_level(buf) + 1e-12)
         self.main += g * buf
         if rev:
             self.rev += g * rev * buf
         if dly:
             self.dly += g * dly * buf
-        self.report.append("%-10s %6.1f dB active rms, peak %6.1f dB" % (name, level, db(np.max(np.abs(buf)) * g)))
+        self.report.append("%-10s event %6.1f dB  rms %6.1f dB  peak %6.1f dB" % (name, level, db(rms(buf) * g), db(np.max(np.abs(buf)) * g)))
 
     def echo(self, x, beats, fb, taps=7, lo=350.0, hi=3200.0):
         """Circular ping-pong feedback delay: each repeat is darker and swaps sides."""
@@ -80,7 +80,7 @@ class Song:
             g = fb
         return np.fft.irfft(out, n)
 
-    def master(self, rt60=2.4, damp=0.5, wet=1.0, echo_beats=0.75, echo_fb=0.4, echo_rev=0.3, target=-17.0, ceiling=-2.4):
+    def master(self, rt60=2.4, damp=0.5, wet=1.0, echo_beats=0.75, echo_fb=0.4, echo_rev=0.3, air=0.0, target=-17.0, ceiling=-2.4):
         n = self.n
         send = self.rev
         x = self.main.copy()
@@ -90,10 +90,13 @@ class Song:
             send = send + echo_rev * e
         ir = reverb_ir(rt60, rng_for("ir:" + self.name), 2, predelay=0.018, damp=damp, er=0.35, size=1.4, lowcut=180.0, hicut=8000.0)
         x += wet * np.fft.irfft(np.fft.rfft(send) * np.fft.rfft(ir, n), n)
-        x = cfilt(x, gfdsp._hp_secs(30.0, 4, None) + [sec("lp", 17000.0)])
+        x = cfilt(x, gfdsp._hp_secs(30.0, 4, None) + [sec("lp", 17000.0)] + ([sec("hs", 3500.0, 0.70711, air)] if air else []))
+        pre_peak = db(np.max(np.abs(x)) / rms(x))
+        st = {}
         for _ in range(4):
             x *= lin(target) / rms(x)
-            x = limiter(x, lin(ceiling), 0.005, circular=True)
+            x = limiter(x, lin(ceiling), 0.005, circular=True, stats=st if _ == 0 else None)
+        self.report.append("master: crest before limiting %.1f dB, limiter max %.1f dB, active %.2f%% of the time" % (pre_peak, st["max_reduction_db"], st["pct_limited"]))
         return x, {"rms_db": db(rms(x)), "peak_db": db(np.max(np.abs(x))), "layers": self.report}
 
 
@@ -355,7 +358,7 @@ def tick(vel=1.0, var=0, pitch=1.0):
         n = secs(0.12)
         x = sum(square(fq * pitch * (1 + 0.01 * r.standard_normal()), n, 0.5, r.random()) for fq in (2050.0, 3070.0, 4130.0, 5410.0, 6790.0, 8210.0))
         x = lp(hp(x, 5500.0, 4), 11000.0) * perc(n, 0.0005, 0.035 + 0.04 * q)
-        return x + 0.4 * modal(n, [5230.0 * pitch, 7350.0 * pitch], [1, .6], [.04, .03], r, detune=10.0)
+        return sat(nrm(x + 0.4 * modal(n, [5230.0 * pitch, 7350.0 * pitch], [1, .6], [.04, .03], r, detune=10.0)) * 1.6, 2.0)
     return _memo(("tick", q, var % 4, pitch), make)
 
 
@@ -407,7 +410,7 @@ def boom(var=0):
 
 
 def bigbell(m, ring=6.0, bright=2.2, var=0):
-    return _memo(("bigbell", m, ring, bright, var), lambda r: fade(bronze_bell(hz(m), ring * 0.8, r, t60=ring, bright=bright, strike=0.6, beat=0.7), 0.0, 0.6))
+    return _memo(("bigbell", m, ring, bright, var), lambda r: fade(sat(nrm(bronze_bell(hz(m), ring * 0.8, r, t60=ring, bright=bright, strike=0.3, beat=0.7)) * 1.3, 1.4), 0.0, 0.6))
 
 
 def riser(dur, seed=0, f0=300.0, f1=6500.0, power=2.0):
@@ -465,9 +468,9 @@ def t_title():
             (16, 2, "D3 A3 D4 F4"), (18, 2, "Bb2 F3 A3 D4"), (20, 2, "G2 D3 Bb3 E4"), (22, 1, "A2 E3 A3 D4"), (23, 1, "A2 E3 A3 E4")]
     b = S.layer()
     pads(S, b, prog, attack=1.6, release=2.2, cut=1050.0)
-    S.mix(b, -24.5, rev=0.35, name="pad")
-    S.mix(drone(S, [(73.42, 1.0), (110.0, 0.3), (146.83, 0.18)]), -26.0, rev=0.15, name="drone")
-    S.mix(bed(S, 350.0, 1400.0, 1), -39.0, rev=0.3, name="wind")
+    S.mix(b, -22.5, rev=0.35, name="pad")
+    S.mix(drone(S, [(73.42, 1.0), (110.0, 0.3), (146.83, 0.18)]), -25.0, rev=0.15, name="drone")
+    S.mix(bed(S, 350.0, 1400.0, 1), -38.0, rev=0.3, name="wind")
 
     b = S.layer()
     A = "A4:1.5 D5:.5 E5 F5 | E5:3 r | D5:1.5 F5:.5 E5 D5 | A4:3 r | G4:1.5 Bb4:.5 D5 G5 | F5:2 E5 D5 | E5:1.5 C5:.5 D5 E5 | A4:3 r"
@@ -476,7 +479,7 @@ def t_title():
     play(S, b, seq(A, 0), tbell, jitter=0.004, spread=0.12)
     play(S, b, [(bt, m, d, v * 0.8) for bt, m, d, v in seq(B, 8)], tbell, jitter=0.004, spread=0.2)
     play(S, b, seq(A2, 16), tbell, jitter=0.004, spread=0.12)
-    S.mix(b, -21.5, rev=0.55, dly=0.32, name="bell")
+    S.mix(b, -17.0, rev=0.55, dly=0.32, name="bell")
 
     b = S.layer()
     arps = {8: ("D3 A3 E4 F4 A4", "A2 F3 A3 D4"), 10: ("F2 C3 A3 C4 F4", "C3 F3 A3 C4"), 12: ("C3 G3 E4 G4 C5", "G2 E3 G3 C4"),
@@ -489,13 +492,13 @@ def t_title():
                 v = (0.95 if j == 0 else 0.7 + 0.05 * j) * (0.85 if half else 1.0)
                 S.put(b, harp(note(nm), 3.5, v, k), S.t(bar + half, j * 0.5) + S.rng.normal(0, 0.005), v, -0.25 + 0.12 * j)
                 k += 1
-    S.mix(b, -23.0, rev=0.4, dly=0.12, name="harp")
+    S.mix(b, -19.5, rev=0.4, dly=0.12, name="harp")
 
     b = S.layer()
     for bar, g in ((0, 1.0), (8, 0.8), (16, 0.9)):
         S.put(b, boom(), S.t(bar), g)
-    S.mix(b, -27.0, rev=0.4, name="boom")
-    return S.master(rt60=3.2, damp=0.45, echo_beats=1.5, echo_fb=0.38)
+    S.mix(b, -18.0, rev=0.4, name="boom")
+    return S.master(rt60=3.2, damp=0.45, echo_beats=1.5, echo_fb=0.38, air=1.0)
 
 
 # =========================================================================== RAMPARTS
@@ -508,7 +511,7 @@ def t_ramparts():
     b = S.layer()
     pads(S, b, [(2 * i, 2, names) for i, (_, names) in enumerate(form)], attack=0.9, release=1.6, cut=1250.0,
          gain=lambda bar: 0.7 if bar < 8 else (1.15 if 16 <= bar < 24 else 1.0))
-    S.mix(b, -24.0, rev=0.3, name="pad")
+    S.mix(b, -22.5, rev=0.3, name="pad")
 
     b = S.layer()
     Pa = [(0, 0, 1.0), (3, 0, .7), (6, 7, .8), (8, 0, .9), (11, 12, .75), (14, 7, .7)]
@@ -520,7 +523,7 @@ def t_ramparts():
             for step, iv, v in (Pa if (bar < 8 or half == 0) else Pb):
                 S.put(b, lute_bass(note(root) + iv, 0.62, v, k), S.t(bar, step * 0.25) + S.rng.normal(0, 0.003), v)
                 k += 1
-    S.mix(b, -19.5, rev=0.08, name="ostinato")
+    S.mix(b, -15.5, rev=0.08, name="ostinato")
 
     b = S.layer()
     for bar in range(32):
@@ -533,24 +536,24 @@ def t_ramparts():
         hits(S, b, pat, [bar], taiko, jitter=0.002)
         if bar >= 8:
             hits(S, b, "....x.......x...", [bar], lambda v, i: taiko(v, i, 96.0), gain=0.55, pan=0.2)
-    S.mix(b, -17.5, rev=0.16, name="taiko")
+    S.mix(b, -12.0, rev=0.16, name="taiko")
 
     b = S.layer()
     hits(S, b, "..x...x...x...x.", range(4, 8), tick, pan=0.3)
     hits(S, b, "..x.o.x...x.o.x.", range(8, 32), tick, pan=0.3)
-    S.mix(b, -32.0, rev=0.1, name="ticks")
+    S.mix(b, -27.0, rev=0.1, name="ticks")
 
     b = S.layer()
     L1 = "r B4:2 E5 | D5:1.5 B4:2.5 | r G4:2 C5 | B4:1.5 G4:2.5 | r A4:2 E5 | D5:1.5 C5 B4:1.5 | r F#4:2 B4 | A4:1.5 F#4:2.5"
     L3 = "r B4:2 E5 | D5:1.5 B4:2.5 | r G4:2 C5 | B4:1.5 E5:2.5 | r A4:2 E5 | G5:1.5 F#5 E5:1.5 | r F#5:2 D5 | B4:1.5 F#4:2.5"
     play(S, b, seq(L1, 8), flute, pan=-0.12)
     play(S, b, seq(L3, 24), flute, pan=-0.12)
-    S.mix(b, -21.0, rev=0.45, dly=0.2, name="flute")
+    S.mix(b, -18.0, rev=0.45, dly=0.2, name="flute")
 
     b = S.layer()
     L2 = "r E5:2 G5 | F#5:1.5 E5:2.5 | r D5:2 A5 | G5:1.5 F#5:2.5 | r E5:2 B5 | A5:1.5 G5 E5:1.5 | r E5:2 F#5 | F#5:1.5 B4:2.5"
     play(S, b, seq(L2, 16), strings, pan=0.12)
-    S.mix(b, -22.0, rev=0.45, dly=0.15, name="strings")
+    S.mix(b, -19.0, rev=0.45, dly=0.15, name="strings")
 
     b = S.layer()
     counter = {25: "E4 G4 B4 E5", 27: "E4 G4 C5 E5", 29: "E4 A4 C5 E5", 31: "D4 F#4 B4 D5", 17: "G4 C5 E5 G5", 21: "G4 B4 E5 G5"}
@@ -559,18 +562,18 @@ def t_ramparts():
         for j, nm in enumerate(names.split()):
             S.put(b, harp(note(nm), 2.5, 0.8, k), S.t(bar, 2.0 + 0.5 * j) + S.rng.normal(0, 0.004), 0.7 + 0.08 * j, 0.35)
             k += 1
-    S.mix(b, -26.0, rev=0.4, dly=0.25, name="harp")
+    S.mix(b, -21.0, rev=0.4, dly=0.25, name="harp")
 
     b = S.layer()
     S.put(b, boom(), S.t(0), 1.0)
     S.put(b, boom(), S.t(16), 0.9)
-    S.mix(b, -23.0, rev=0.35, name="boom")
+    S.mix(b, -16.0, rev=0.35, name="boom")
     b = S.layer()
     for bar, beats, g in ((15, 4, 1.0), (23, 2, 0.6), (31, 4, 0.9)):
         d = beats * S.spb
         S.put(b, riser(d, bar), S.t(bar + 1) - d, g)
-    S.mix(b, -30.0, rev=0.4, name="riser")
-    return S.master(rt60=2.2, damp=0.5, echo_beats=0.75, echo_fb=0.35)
+    S.mix(b, -23.0, rev=0.4, name="riser")
+    return S.master(rt60=2.2, damp=0.45, echo_beats=0.75, echo_fb=0.35, air=2.5)
 
 
 # =========================================================================== CISTERNS
@@ -584,17 +587,20 @@ def t_cisterns():
     b = S.layer()
     pads(S, b, [(2 * i, 2, names) for i, names in enumerate(form)], attack=1.8, release=2.4, cut=820.0,
          gain=lambda bar: 1.2 if 16 <= bar < 24 else 1.0)
-    S.mix(b, -25.5, rev=0.45, name="pad")
+    S.mix(b, -23.0, rev=0.45, name="pad")
 
     # sub: F# pedal under the A sections, moving roots in B
     b = S.layer()
-    t = lambda nm, bars_: ease(secs(bars_ * 4 * S.spb + 1.2), 0.5, bars_ * 4 * S.spb, 1.2) * (
-        sine(hz(nm), secs(bars_ * 4 * S.spb + 1.2)) + 0.25 * sine(2 * hz(nm), secs(bars_ * 4 * S.spb + 1.2)) + 0.1 * sine(3 * hz(nm), secs(bars_ * 4 * S.spb + 1.2)))
+    def sub(nm, nbars):
+        d = nbars * 4 * S.spb
+        n = secs(d + 1.2)
+        f = hz(nm)
+        return ease(n, 0.5, d, 1.2) * (sine(2 * f, n) + 0.35 * sine(f, n, 0.2) + 0.2 * sine(4 * f, n, 0.4) + 0.08 * sine(6 * f, n))
     for bar, nb, nm in ((0, 16, "F#1"), (16, 2, "B1"), (18, 2, "G1"), (20, 2, "A1"), (22, 2, "F#1"), (24, 8, "F#1")):
-        S.put(b, t(nm, nb), S.t(bar) - 0.2, 1.0)
+        S.put(b, sub(nm, nb), S.t(bar) - 0.2, 1.0)
     S.mix(b, -23.0, name="sub")
-    S.mix(drone(S, [(92.5, 1.0), (138.59, 0.4)], harm=(1.0, 0.2, 0.06)), -31.0, rev=0.3, name="drone")
-    S.mix(bed(S, 1500.0, 5000.0, 2, depth=0.8), -43.0, rev=0.5, name="water")
+    S.mix(drone(S, [(92.5, 1.0), (138.59, 0.4)], harm=(1.0, 0.2, 0.06)), -29.0, rev=0.3, name="drone")
+    S.mix(bed(S, 1500.0, 5000.0, 2, depth=0.8), -41.0, rev=0.5, name="water")
 
     # drips: one 2-bar cell per chord
     cells = {"F#2 C#3 F#3 A3": [(0, "C#5"), (5, "F#5"), (11, "A5"), (14, "G5"), (19, "C#5"), (22, "E5"), (27, "F#5")],
@@ -613,12 +619,12 @@ def t_cisterns():
             v = 1.0 if step == 0 else 0.6 + 0.3 * S.rng.random()
             S.put(b, drip(note(nm), 0.5, v, k), S.t(2 * i, step * 0.25) + S.rng.normal(0, 0.006), v, -0.3 if k % 2 else 0.3)
             k += 1
-    S.mix(b, -23.5, rev=0.5, dly=0.6, name="drips")
+    S.mix(b, -19.5, rev=0.5, dly=0.6, name="drips")
     b = S.layer()                             # a few stray droplets, far away
     for _ in range(26):
         f = 1200.0 * (3.0 ** S.rng.random())
         S.put(b, drip(69 + 12 * np.log2(f / 440.0), 0.5, 1.0, 0), S.rng.uniform(0, S.n / SR), S.rng.uniform(0.3, 1.0), S.rng.uniform(-0.8, 0.8))
-    S.mix(b, -36.0, rev=1.0, name="droplets")
+    S.mix(b, -31.0, rev=1.0, name="droplets")
 
     b = S.layer()
     M = "F#5:1.5 G5:.5 F#5:2 | E5 C#5:3 | D5:1.5 G5:.5 F#5:2 | D5 B4:3 | F#5:1.5 G5:.5 A5:2 | G5 F#5:3 | E5:1.5 G5:.5 F#5:2 | E5 B4:3"
@@ -628,24 +634,24 @@ def t_cisterns():
     play(S, b, [(bt, m, d, v * 0.85) for bt, m, d, v in seq(Mb, 16)], glass, jitter=0.004, spread=0.25)
     play(S, b, seq(M3, 24), glass, jitter=0.004, spread=0.15)
     play(S, b, [(bt, m + 12, d, 0.35) for bt, m, d, v in seq(M3, 24) if d >= 2], glass, jitter=0.004, spread=0.3)
-    S.mix(b, -22.0, rev=0.6, dly=0.25, name="glass")
+    S.mix(b, -17.5, rev=0.6, dly=0.25, name="glass")
 
     b = S.layer()
     for bar, nm in ((16, "B2"), (18, "G2"), (20, "A2"), (22, "F#2")):
         S.put(b, strings(note(nm), 2 * 4 * S.spb - 0.3, 1.0, bar, cut=420.0, a=0.6), S.t(bar), 1.0)
-    S.mix(b, -26.0, rev=0.3, name="lowstr")
+    S.mix(b, -24.0, rev=0.3, name="lowstr")
 
     b = S.layer()
     for bar in range(2, 32):
         hits(S, b, "X.......o......." if bar % 2 == 0 else "X.......o.....o.", [bar], softkick)
-    S.mix(b, -21.5, rev=0.2, name="thump")
+    S.mix(b, -15.5, rev=0.2, name="thump")
     b = S.layer()
     hits(S, b, "....x.......x..o", [x for x in range(8, 30)], rim, pan=-0.25)
-    S.mix(b, -30.0, rev=0.6, dly=0.3, name="rim")
+    S.mix(b, -27.0, rev=0.6, dly=0.3, name="rim")
     b = S.layer()
     hits(S, b, "o.x.o.x.o.x.o.xo", range(16, 30), shaker, pan=0.3)
-    S.mix(b, -35.0, rev=0.3, name="shaker")
-    return S.master(rt60=3.6, damp=0.35, echo_beats=0.75, echo_fb=0.5)
+    S.mix(b, -33.0, rev=0.3, name="shaker")
+    return S.master(rt60=3.6, damp=0.35, echo_beats=0.75, echo_fb=0.5, air=1.5)
 
 
 # =========================================================================== FOUNDRY
@@ -665,7 +671,7 @@ def t_foundry():
         else:
             prog.append((bar, 1, names))
     pads(S, b, prog, attack=0.7, release=1.2, cut=950.0, gain=lambda bar: 0.75 if bar < 8 else (0.6 if bar >= 32 else 1.0))
-    S.mix(b, -25.0, rev=0.3, name="pad")
+    S.mix(b, -23.0, rev=0.3, name="pad")
 
     cells = {"C2": ([0, 0, 0, 0, 0, 0, 1, 0], [0, 0, 12, 0, 0, 0, 3, 1]), "Ab1": ([0, 0, 12, 0, 0, 0, 7, 0],) * 2,
              "Db2": ([0, 0, 12, 0, 0, 7, 0, 0],) * 2, "G1": ([0, 0, 12, 0, 0, 0, 1, 0],) * 2, "F2": ([0, 0, 0, 0, 0, 0, 1, 0], [0, 0, 12, 0, 0, 0, 3, 1])}
@@ -683,7 +689,7 @@ def t_foundry():
         x = saw(hz("C2"), n, 0.1) + 0.5 * saw(hz("C2") * 1.006, n, 0.6) + 0.5 * sine(hz("C2"), n)
         op = 300.0 * (5.0 ** ((bar - 32 + np.arange(n) / n) / 4.0))
         S.put(b, sat_os(sweep_bank(x, op, 2.0, "lp", 6) * 0.7, 1.5) * ease(n, 0.01, d - 0.08, 0.08), S.t(bar), 0.8)
-    S.mix(b, -18.5, rev=0.05, name="bass")
+    S.mix(b, -15.5, rev=0.05, name="bass")
 
     b = S.layer()
     fk = lambda v, i: kick(v, i, 1.6)
@@ -691,7 +697,7 @@ def t_foundry():
     hits(S, b, "X..x..x.X..o..x.", [x for x in range(8, 32) if x % 8 != 7], fk)
     hits(S, b, "X..x..x.X.......", [15, 23, 31], fk)
     hits(S, b, "X...............", range(32, 36), fk)
-    S.mix(b, -17.5, rev=0.06, name="kick")
+    S.mix(b, -12.0, rev=0.06, name="kick")
 
     b = S.layer()
     for bar in range(36):
@@ -706,11 +712,11 @@ def t_foundry():
         else:
             pat = "X...x...X...x..." if bar < 35 else "X...x...X.x.x.x."
         hits(S, b, pat, [bar], lambda v, i: anvil(v, i, 1.0 if v > 0.5 else 1.26), pan=0.15, jitter=0.0015)
-    S.mix(b, -22.5, rev=0.3, dly=0.08, name="anvil")
+    S.mix(b, -17.5, rev=0.3, dly=0.08, name="anvil")
 
     b = S.layer()
     hits(S, b, "..x...x...x...x.", range(8, 32), steam, pan=-0.3)
-    S.mix(b, -33.0, rev=0.2, name="steam")
+    S.mix(b, -27.0, rev=0.2, name="steam")
 
     b = S.layer()
     for bar in (7, 15, 23, 31):
@@ -719,7 +725,7 @@ def t_foundry():
     for step in range(16):                      # roll into the loop point
         v = 0.35 + 0.65 * (step / 15.0) ** 1.5
         S.put(b, tom(v, step, 110.0 if step % 2 else 84.0), S.t(35, step * 0.25), v, -0.2 if step % 2 else 0.2)
-    S.mix(b, -20.5, rev=0.2, name="toms")
+    S.mix(b, -15.0, rev=0.2, name="toms")
 
     lead = lambda m, d, v, i: sat(strings(m, d, v, i, cut=1700.0, a=0.03) * 1.6, 1.8)
     b = S.layer()
@@ -728,22 +734,22 @@ def t_foundry():
     play(S, b, seq(L1, 8), lead)
     play(S, b, seq(L2, 16), lead)
     play(S, b, seq(L1, 24), lead)
-    S.mix(b, -21.5, rev=0.35, dly=0.22, name="lead")
+    S.mix(b, -18.5, rev=0.35, dly=0.22, name="lead")
     b = S.layer()
     play(S, b, [(bt, m + 12, d, v * 0.8) for bt, m, d, v in seq(L1, 24)], lambda m, d, v, i: fm_bell(hz(m), 1.2, ratio=1.41, index=2.2, t60=0.9, idx_t60=0.25, detune=5.0), spread=0.2)
-    S.mix(b, -27.0, rev=0.5, dly=0.2, name="leadbell")
+    S.mix(b, -22.0, rev=0.5, dly=0.2, name="leadbell")
 
     b = S.layer()
     S.put(b, riser(8 * S.spb, 1, 250.0, 7000.0, 2.5), S.t(36) - 8 * S.spb, 1.0)
     S.put(b, riser(2 * S.spb, 2), S.t(16) - 2 * S.spb, 0.5)
     S.put(b, riser(2 * S.spb, 3), S.t(24) - 2 * S.spb, 0.5)
-    S.mix(b, -27.0, rev=0.4, name="riser")
+    S.mix(b, -21.0, rev=0.4, name="riser")
     b = S.layer()
     S.put(b, boom(), S.t(0), 1.0)
     S.put(b, boom(), S.t(16), 0.8)
     S.put(b, boom(), S.t(32), 0.9)
-    S.mix(b, -22.0, rev=0.3, name="boom")
-    return S.master(rt60=1.7, damp=0.55, echo_beats=0.75, echo_fb=0.33)
+    S.mix(b, -16.0, rev=0.3, name="boom")
+    return S.master(rt60=1.7, damp=0.5, echo_beats=0.75, echo_fb=0.33, air=2.5)
 
 
 # =========================================================================== BELFRY
@@ -769,7 +775,7 @@ def t_belfry():
             prog.append((bar, 1, c[3]))
     pads(S, b, prog, attack=0.5, release=0.9, cut=1500.0, pre=0.15,
          gain=lambda bar: 0.7 if bar < 8 else (1.0 + 0.08 * (bar - 32) if bar >= 32 else 1.0))
-    S.mix(b, -24.0, rev=0.3, name="pad")
+    S.mix(b, -22.5, rev=0.3, name="pad")
 
     # ostinato: root/fifth/third cell in 16ths (an octave above the bass)
     b = S.layer()
@@ -786,7 +792,7 @@ def t_belfry():
             v = (1.0 if j % 4 == 0 else 0.62) * (0.8 if bar < 8 else 1.0)
             S.put(b, harp(base + iv, six * 2.2, v, k, ring=1.1, hf=0.28), S.t(bar, j * 0.25), v, -0.2)
             k += 1
-    S.mix(b, -21.5, rev=0.12, name="ostinato")
+    S.mix(b, -18.0, rev=0.12, name="ostinato")
 
     b = S.layer()
     eighth = 0.5 * S.spb
@@ -797,7 +803,7 @@ def t_belfry():
                 continue
             v = 1.0 if j in (0, 4) else 0.75
             S.put(b, saw_bass(note(root) + iv, eighth * (0.85 if sect(bar) != 2 else 2.4), v, j, bright=0.9), S.t(bar, j * 0.5), v)
-    S.mix(b, -19.0, rev=0.04, name="bass")
+    S.mix(b, -16.5, rev=0.04, name="bass")
 
     b, b2, b3 = S.layer(), S.layer(), S.layer()
     for bar in range(40):
@@ -810,9 +816,9 @@ def t_belfry():
             hits(S, b, "X..x..X...x.X..." if bar % 2 == 0 else "X..x..X...x.X.x.", [bar], kick)
             hits(S, b2, "....X.......X..." if bar != 39 else "....X.......X.XX", [bar], bigdrum)
             hits(S, b3, "x.x.x.x.x.x.x.x." if s == 0 else "x.X.x.X.x.X.x.Xo", [bar], tick, pan=0.3)
-    S.mix(b, -16.5, rev=0.05, name="kick")
-    S.mix(b2, -18.5, rev=0.2, name="bigdrum")
-    S.mix(b3, -31.0, rev=0.1, name="ticks")
+    S.mix(b, -11.5, rev=0.05, name="kick")
+    S.mix(b2, -13.5, rev=0.2, name="bigdrum")
+    S.mix(b3, -26.5, rev=0.1, name="ticks")
 
     b = S.layer()
     for bar in (3, 7, 11, 15, 23, 27, 31, 35):
@@ -822,13 +828,13 @@ def t_belfry():
         for step in range(16):
             v = (0.3 + 0.7 * ((bar - 37) * 16 + step) / 47.0) * (1.0 if step % 4 == 0 else 0.8)
             S.put(b, tom(v, step, (150.0, 118.0, 92.0)[(step // 2) % 3]), S.t(bar, step * 0.25), v, 0.3 * np.sin(step))
-    S.mix(b, -20.0, rev=0.2, name="toms")
+    S.mix(b, -15.0, rev=0.2, name="toms")
 
     b = S.layer()
     for bar, g in ((0, 1.0), (4, 0.6), (8, 1.0), (12, 0.6), (16, 0.9), (20, 0.5), (24, 1.0), (28, 0.6), (32, 1.0), (34, 0.8), (36, 0.9), (38, 0.9), (39, 0.8)):
         S.put(b, bigbell(note("D3"), 5.0, 2.4), S.t(bar), g)
     S.put(b, bigbell(note("D3"), 5.0, 2.4), S.t(39, 2.0), 0.8)
-    S.mix(b, -19.5, rev=0.45, name="bell")
+    S.mix(b, -14.0, rev=0.45, name="bell")
 
     b = S.layer()
     for bar, (root, third, fifth, _) in enumerate(form):
@@ -840,7 +846,7 @@ def t_belfry():
         elif s == 4:
             names = [note(root) + 12, note(root) + 12 + fifth, note(root) + 24, note(root) + 24 + third]
             S.put(b, brass(tuple(names), 4 * S.spb * 0.95, 0.6 + 0.05 * (bar - 32)), S.t(bar), 0.7 + 0.06 * (bar - 32), 0.15)
-    S.mix(b, -22.0, rev=0.3, name="brass")
+    S.mix(b, -19.0, rev=0.3, name="brass")
 
     b = S.layer()
     L1 = ("D5:.75 D5:.75 F5:.5 E5 D5 | A4:2 r:2 | D5:.75 D5:.75 F5:.5 G5 F5 | D5:2 r:2 | G5:.75 G5:.75 A5:.5 G5 F5 | D5:2 r Bb4 | "
@@ -853,18 +859,18 @@ def t_belfry():
     play(S, b, seq(L1, 24), ld)
     play(S, b, [(bt, m + 12, d, v * 0.45) for bt, m, d, v in seq(L1, 24)], ld, pan=0.2)
     play(S, b, [(bt, m, d, v * (0.75 + 0.04 * (bt // 4 - 32))) for bt, m, d, v in seq(L4, 32)], lambda m, d, v, i: strings(m, d * 0.97, v, i, cut=2800.0, a=0.06))
-    S.mix(b, -20.5, rev=0.4, dly=0.15, name="lead")
+    S.mix(b, -17.5, rev=0.4, dly=0.15, name="lead")
 
     b = S.layer()
     S.put(b, riser(16 * S.spb, 1, 250.0, 8000.0, 2.2), S.t(40) - 16 * S.spb, 1.0)
     S.put(b, riser(4 * S.spb, 2), S.t(16) - 4 * S.spb, 0.5)
     S.put(b, riser(4 * S.spb, 3), S.t(24) - 4 * S.spb, 0.5)
-    S.mix(b, -26.0, rev=0.4, name="riser")
+    S.mix(b, -21.0, rev=0.4, name="riser")
     b = S.layer()
     for bar, g in ((0, 1.0), (8, 0.8), (16, 0.9), (24, 0.9), (32, 0.8)):
         S.put(b, boom(), S.t(bar), g)
-    S.mix(b, -21.0, rev=0.3, name="boom")
-    return S.master(rt60=2.3, damp=0.5, echo_beats=0.75, echo_fb=0.3)
+    S.mix(b, -16.0, rev=0.3, name="boom")
+    return S.master(rt60=2.3, damp=0.45, echo_beats=0.75, echo_fb=0.3, air=2.5)
 
 
 # =========================================================================== REST
@@ -882,7 +888,7 @@ def t_rest():
     form = [FM7, GF, EM7, AM7, DM9, EM7, FM7, G6, FM7, GF, AM7, CA9]      # two bars each
     b = S.layer()
     pads(S, b, [(2 * i, 2, c[1]) for i, c in enumerate(form)], attack=1.5, release=2.2, cut=1300.0, pre=0.4)
-    S.mix(b, -23.5, rev=0.4, name="pad")
+    S.mix(b, -22.0, rev=0.4, name="pad")
 
     b = S.layer()
     for i, c in enumerate(form):
@@ -891,7 +897,7 @@ def t_rest():
         f = hz(c[0])
         x = (sine(f, n) + 0.35 * sine(2 * f, n, 0.1) + 0.12 * sine(3 * f, n, 0.3)) * ease(n, 0.25, d - 0.2, 1.2)
         S.put(b, x, S.t(2 * i), 1.0)
-    S.mix(b, -24.5, rev=0.1, name="bass")
+    S.mix(b, -23.0, rev=0.1, name="bass")
 
     b = S.layer()
     k = 0
@@ -904,16 +910,16 @@ def t_rest():
                 v = (0.95 if j == 0 else 0.62 + 0.04 * (j % 4)) * (0.9 if half else 1.0)
                 S.put(b, harp(note(nm), 3.0, v, k, ring=2.6, hf=0.45), S.t(2 * i + half, j * 0.5) + S.rng.normal(0, 0.005), v, -0.3 + 0.6 * ((j * 3) % 8) / 7.0)
                 k += 1
-    S.mix(b, -21.0, rev=0.4, dly=0.1, name="harp")
+    S.mix(b, -18.0, rev=0.4, dly=0.1, name="harp")
 
     b = S.layer()
     A = "r:2 A5:2 | G5 E5:3 | r:2 B5:2 | A5 G5:3 | r:2 D5 E5 | G5:4 | r:2 E5:2 | C5 A4:3"
     Bm = "r F5 A5:2 | E5:4 | r G5 B5:2 | D5:4 | r A5 C6:2 | B5 A5:3 | r G5 E5:2 | D5:4"
     A2 = "r:2 A5:2 | G5 E5:3 | r:2 B5:2 | A5 G5:3 | r:2 E5:2 | C5 E5:3 | r:2 D5:2 | C5:4"
     play(S, b, seq(A, 0) + seq(Bm, 8) + seq(A2, 16), celesta, jitter=0.005, spread=0.15)
-    S.mix(b, -24.0, rev=0.6, dly=0.3, name="celesta")
-    S.mix(bed(S, 300.0, 1200.0, 3, depth=0.6), -42.0, rev=0.3, name="air")
-    return S.master(rt60=2.9, damp=0.5, echo_beats=1.5, echo_fb=0.35)
+    S.mix(b, -19.5, rev=0.6, dly=0.3, name="celesta")
+    S.mix(bed(S, 300.0, 1200.0, 3, depth=0.6), -40.0, rev=0.3, name="air")
+    return S.master(rt60=2.9, damp=0.45, echo_beats=1.5, echo_fb=0.35, air=2.0)
 
 
 TRACKS = {
