@@ -5,6 +5,8 @@ slow drip of permanent unlocks. Built with **Godot 4.8** in GDScript. All art is
 shaders, and all audio is synthesised by the scripts in `tools/audio`, so the repository contains no
 third-party assets apart from one open-licensed font.
 
+![Title, three areas, the boss and an item card](docs/screens.jpg)
+
 ## Play
 
 1. Install Godot **4.8** (standard build, not .NET).
