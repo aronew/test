@@ -82,7 +82,10 @@ static func populate(world: World, built: Dictionary) -> void:
 		if String(m["type"]).contains("Chest"):
 			n_chest += 1
 	var pile_gold := int(float(eco["gold"]["inPiles"]) / maxf(1.0, n_chest + 2.0))
-	var price_scale := 0.3 + 0.08 * world.tier
+	var price_scale := minf(1.4, 0.3 + 0.08 * world.tier)
+	var scroll_budget := int(spec.get("scrolls", 0))
+	var scrolls_placed := 0
+	var loot_spots: Array = []
 	# ---------------------------------------------------------------- markers
 	for m: Dictionary in markers:
 		var mx := int(m["x"])
@@ -98,7 +101,10 @@ static func populate(world: World, built: Dictionary) -> void:
 			"Teleporter":
 				world.add_thing(Thing.make(world, "teleporter", at, {"room": m["room"]}))
 			"Chest":
-				world.add_thing(Thing.make(world, "chest", at, {"gold": pile_gold, "key": str(room.get("id")) == "key", "scroll": true}))
+				var with_scroll := scrolls_placed < scroll_budget
+				if with_scroll:
+					scrolls_placed += 1
+				world.add_thing(Thing.make(world, "chest", at, {"gold": pile_gold, "key": str(room.get("id")) == "key", "scroll": with_scroll}))
 			"PaidChest":
 				world.add_thing(Thing.make(world, "chest_paid", at, {"gold": pile_gold, "toll": G.prettify(900.0 * price_scale + 150.0 * G.loot_level)}))
 			"CursedChest":
@@ -151,10 +157,39 @@ static func populate(world: World, built: Dictionary) -> void:
 				world.boss = bm
 				world.add_thing(Thing.make(world, "bell", Vector2(at.x, float(_ceiling(L, mx, int(gy) - 2))), {}))
 			"RandomLoot":
+				loot_spots.append(at)
 				if rng.randf() < 0.3:
 					world.drop("food", at + Vector2(0, -0.2), 1, false)
 				else:
 					world.drop_gold(at + Vector2(0, -0.2), rng.randi_range(25, 60), false)
+	# scrolls the chests could not carry lie in the open, far from the entrance
+	if scrolls_placed < scroll_budget:
+		var rooms_far: Array = []
+		for r: Dictionary in L.rooms:
+			if str(r.get("type")) == "Combat":
+				var c := Vector2(float(r["x"]) + float(r["w"]) * 0.5, float(r["y"]) + float(r["h"]) * 0.5)
+				rooms_far.append([c.distance_to(start), r])
+		rooms_far.sort_custom(func(p: Array, q: Array): return float(p[0]) > float(q[0]))
+		var ri := 0
+		while scrolls_placed < scroll_budget and (not loot_spots.is_empty() or ri < rooms_far.size()):
+			var sat := Vector2.ZERO
+			if not loot_spots.is_empty():
+				sat = loot_spots.pop_back()
+			else:
+				var r: Dictionary = rooms_far[ri][1]
+				ri += 1
+				var sx := int(r["x"]) + int(r["w"]) / 2
+				var sy := int(r["y"]) + int(r["h"]) / 2
+				var tries := 0
+				while L.solid(sx, sy) and tries < 6:
+					sy -= 1
+					tries += 1
+				if L.solid(sx, sy):
+					continue
+				sat = Vector2(sx + 0.5, float(L.ground_y(sx, sy)))
+			var sp := world.drop("scroll", sat + Vector2(0, -0.3), 1, false)
+			sp.stat = G.STATS[rng.randi_range(0, 2)]
+			scrolls_placed += 1
 	# ---------------------------------------------------------------- enemies
 	var roster: Dictionary = ROSTERS.get(String(spec["group"]), ROSTERS["undercroft"])
 	var mobs_in: Array = gen["mobs"]

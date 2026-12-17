@@ -40,7 +40,13 @@ var unlocks: Array = []
 var best_depth := 0
 var wins := 0
 var runs := 0
-var settings := {"master": 0.8, "music": 0.7, "sfx": 0.9, "shake": 1.0, "fullscreen": false}
+var max_difficulty := 0       # highest gloam level unlocked (each win at the top level opens the next, up to 5)
+var settings := {"master": 0.8, "music": 0.7, "sfx": 0.9, "shake": 1.0, "fullscreen": false, "numbers": true}
+# ---- this run's tally, for the end screens
+var gold_earned := 0
+var motes_banked := 0
+var areas_cleared := 0
+var damage_taken := 0.0
 
 const SAVE_PATH := "user://gloamfall.save"
 const UNLOCKS := {
@@ -57,10 +63,39 @@ const UNLOCKS := {
 func has_unlock(id: String) -> bool:
 	return unlocks.has(id)
 
+func can_buy(id: String) -> bool:
+	var u: Dictionary = UNLOCKS[id]
+	return not has_unlock(id) and bank >= int(u["cost"]) and (not u.has("needs") or has_unlock(String(u["needs"])))
+
+## Buys a permanent unlock with banked motes and applies what can take effect at once.
+func buy_unlock(id: String) -> bool:
+	if not can_buy(id):
+		return false
+	bank -= int(UNLOCKS[id]["cost"])
+	unlocks.append(id)
+	var was := phials_max
+	phials_max = 2 + (1 if has_unlock("phial3") else 0) + (1 if has_unlock("phial4") else 0)
+	phials += phials_max - was
+	recalc()
+	inventory_changed.emit()
+	currency_changed.emit()
+	save_game()
+	return true
+
+## Moves the motes carried into the bank that survives death.
+func bank_motes() -> int:
+	var n := motes
+	bank += n
+	motes_banked += n
+	motes = 0
+	currency_changed.emit()
+	save_game()
+	return n
+
 func save_game() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"bank": bank, "unlocks": unlocks, "best_depth": best_depth, "wins": wins, "runs": runs, "difficulty": difficulty, "settings": settings, "kept_gold": kept_gold}))
+		f.store_string(JSON.stringify({"bank": bank, "unlocks": unlocks, "best_depth": best_depth, "wins": wins, "runs": runs, "difficulty": difficulty, "max_difficulty": max_difficulty, "settings": settings, "kept_gold": kept_gold}))
 
 func load_game() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
@@ -72,7 +107,8 @@ func load_game() -> void:
 		best_depth = int(d.get("best_depth", 0))
 		wins = int(d.get("wins", 0))
 		runs = int(d.get("runs", 0))
-		difficulty = int(d.get("difficulty", 0))
+		max_difficulty = clampi(int(d.get("max_difficulty", 0)), 0, 5)
+		difficulty = clampi(int(d.get("difficulty", 0)), 0, max_difficulty)
 		kept_gold = int(d.get("kept_gold", 0))
 		for k in (d.get("settings", {}) as Dictionary):
 			settings[k] = d["settings"][k]
@@ -96,6 +132,10 @@ func new_run(seed_value: int = 0) -> void:
 	run_ticks = 0
 	perks = []
 	curse = 0
+	gold_earned = 0
+	motes_banked = 0
+	areas_cleared = 0
+	damage_taken = 0.0
 	gold = kept_gold + (400 if has_unlock("purse") else 0)
 	kept_gold = 0
 	phials_max = 2 + (1 if has_unlock("phial3") else 0) + (1 if has_unlock("phial4") else 0)
@@ -110,6 +150,8 @@ func new_run(seed_value: int = 0) -> void:
 		var sk: Array = Items.ids_of(["skill"])
 		skills[0] = Items.make(String(sk[rng.randi_range(0, sk.size() - 1)]), 1)
 	runs += 1
+	recalc()
+	max_hp = 0.0
 	recalc()
 	hp = max_hp
 	rally = 0.0
@@ -139,6 +181,8 @@ func recalc() -> void:
 	max_hp = round(100.0 * life_mul("fury") * life_mul("finesse") * life_mul("fortitude"))
 	if has_perk("stout"):
 		max_hp = round(max_hp * 1.25)
+	if has_unlock("vigor"):
+		max_hp = round(max_hp * 1.15)
 	if max_hp > old:
 		hp += max_hp - old
 	hp = minf(hp, max_hp)
@@ -172,6 +216,7 @@ func damage_hero(amount: float, tick: int) -> float:
 		amount = hp + 1.0
 	var dmg := minf(amount, hp) if hp > 0.0 else 0.0
 	hp -= amount
+	damage_taken += dmg
 	if hp <= 0.0:
 		hp = 0.0
 		rally = 0.0
@@ -223,6 +268,8 @@ func speed_bonus() -> float:
 
 func add_gold(n: int) -> void:
 	gold += n
+	if n > 0:
+		gold_earned += n
 	currency_changed.emit()
 
 func add_motes(n: int) -> void:

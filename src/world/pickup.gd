@@ -85,21 +85,13 @@ func interact(h: Hero) -> void:
 			world.toast(position + Vector2(0, -30), "+1 %s" % stat.capitalize(), _c())
 			Sfx.play("scroll")
 		"item":
-			var def: Dictionary = Items.def(item["id"])
 			var old = null
-			if def["kind"] == "skill":
-				var sl := 0 if G.skills[0] == null else (1 if G.skills[1] == null else 0)
+			var where := Items.slot_for(item)
+			var sl := int(where["slot"])
+			if where["skill"]:
 				old = G.skills[sl]
 				G.skills[sl] = item
 			else:
-				var sl := -1
-				for i in 2:
-					if G.weapons[i] != null and Items.def(G.weapons[i]["id"])["kind"] == def["kind"]:
-						sl = i
-				if sl < 0:
-					sl = 0 if G.weapons[0] == null else (1 if G.weapons[1] == null else -1)
-				if sl < 0:
-					sl = 1 if def["kind"] != "melee" else 0
 				old = G.weapons[sl]
 				G.weapons[sl] = item
 				if h.combat:
@@ -197,28 +189,11 @@ func _draw() -> void:
 			draw_rect(Rect2(-4, y + 1.5, 8, 1.5), cl)
 			draw_rect(Rect2(-1, y - 1, 2, 2), cl)
 		"item":
-			var def: Dictionary = Items.def(item["id"]) if item != null else {}
-			var k: String = def.get("kind", "melee")
-			draw_set_transform(Vector2(0, y - 2.0), -0.6 + sin(t) * 0.1, Vector2.ONE)
-			if k == "melee":
-				draw_line(Vector2(-7, 0), Vector2(8, 0), out, 4.0)
-				draw_line(Vector2(-7, 0), Vector2(-3, 0), Color(0.45, 0.3, 0.2), 2.0)
-				draw_line(Vector2(-3, -2.5), Vector2(-3, 2.5), Color(0.8, 0.6, 0.3), 1.4)
-				draw_line(Vector2(-2, 0), Vector2(7.5, 0), cl, 2.0)
-				draw_line(Vector2(-2, -0.6), Vector2(6.5, -0.6), Color.WHITE, 1.0)
-			elif k == "bow":
-				draw_arc(Vector2(-2, 0), 6.5, -1.2, 1.2, 8, out, 3.4)
-				draw_arc(Vector2(-2, 0), 6.5, -1.2, 1.2, 8, Color(0.55, 0.4, 0.3), 1.6)
-				draw_line(Vector2(0.4, -6.0), Vector2(0.4, 6.0), cl, 1.0)
-			elif k == "shield":
-				draw_circle(Vector2.ZERO, 6.0, out)
-				draw_circle(Vector2.ZERO, 5.0, cl.darkened(0.3))
-				draw_circle(Vector2.ZERO, 2.0, cl)
-			else:
-				draw_circle(Vector2.ZERO, 5.5, out)
-				draw_circle(Vector2.ZERO, 4.5, cl.darkened(0.25))
-				draw_rect(Rect2(-1.5, -1.5, 3, 3), cl.lightened(0.4))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if item != null:
+				var tex := Icons.item(String(item["id"]))
+				draw_set_transform(Vector2(0, y - 3.0), sin(t) * 0.12, Vector2.ONE)
+				draw_texture(tex, -tex.get_size() * 0.5)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_glow() -> void:
 	var cl := _c()

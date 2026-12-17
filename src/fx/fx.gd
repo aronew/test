@@ -64,6 +64,7 @@ var font: ImageTexture
 var flash := 0.0                 # full-screen flash strength (read by the composite)
 var flash_col := Color.WHITE
 var hurt_vignette := 0.0
+var show_numbers := true
 var _rng := RandomNumberGenerator.new()
 
 const GLYPHS := {
@@ -338,6 +339,8 @@ func embers(px: Vector2, n: int, col: Color, spread: float = 8.0) -> void:
 		_p(EMBER, px + Vector2(_rng.randf_range(-spread, spread), _rng.randf_range(-spread, spread) * 0.5), Vector2(_rng.randf_range(-0.2, 0.2), -_rng.randf_range(0.2, 0.9)), _rng.randf_range(20, 50), _rng.randf_range(1.0, 2.0), col, true, -0.004, 0.98)
 
 func number(cell: Vector2, value: float, crit: bool = false, col: Color = Color.WHITE) -> void:
+	if not show_numbers:
+		return
 	var n := Num.new()
 	n.x = cell.x * K.CELL + _rng.randf_range(-5, 5)
 	n.y = cell.y * K.CELL - 6.0

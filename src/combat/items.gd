@@ -168,3 +168,39 @@ static func random_item(rng: RandomNumberGenerator, kinds: Array, level: int, bo
 	if rng.randf() < 0.03 + bonus_quality * 0.5:
 		q = 2
 	return make(id, level, affixes, q)
+
+## Rough sustained damage per second (weapons) or per cast (skills) with the hero's current stats, for item cards.
+static func rating(item: Dictionary) -> float:
+	var d: Dictionary = DEFS[item["id"]]
+	var mul := (1.0 + level_bonus(item)) * G.hero_damage_mul(G.stat_tier_of(item))
+	if d["kind"] == "skill":
+		return float(d["pw"]) * mul
+	var pw := 0.0
+	var time := 0.0
+	for s: Dictionary in d["strikes"]:
+		pw += float(s["pw"])
+		time += float(s["c"]) + float(s["l"]) + 0.12
+	return pw / maxf(0.2, time) * mul
+
+static func kind_label(item: Dictionary) -> String:
+	match String(DEFS[item["id"]]["kind"]):
+		"melee": return "Melee weapon"
+		"bow": return "Ranged weapon"
+		"shield": return "Shield"
+		"skill": return "Skill"
+	return ""
+
+## The slot an item would take: {"skill": bool, "slot": int}
+static func slot_for(item: Dictionary) -> Dictionary:
+	var d: Dictionary = DEFS[item["id"]]
+	if d["kind"] == "skill":
+		return {"skill": true, "slot": 0 if G.skills[0] == null else (1 if G.skills[1] == null else 0)}
+	var sl := -1
+	for i in 2:
+		if G.weapons[i] != null and DEFS[G.weapons[i]["id"]]["kind"] == d["kind"]:
+			sl = i
+	if sl < 0:
+		sl = 0 if G.weapons[0] == null else (1 if G.weapons[1] == null else -1)
+	if sl < 0:
+		sl = 1 if d["kind"] != "melee" else 0
+	return {"skill": false, "slot": sl}

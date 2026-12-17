@@ -6,6 +6,9 @@ var world: World
 var screen: ColorRect
 var ui: CanvasLayer
 var dev: Node
+var hud: Hud
+var screens: Screens
+var run: Run
 
 func _ready() -> void:
 	sv = SubViewport.new()
@@ -25,6 +28,22 @@ func _ready() -> void:
 	add_child(screen)
 	ui = CanvasLayer.new()
 	add_child(ui)
+	hud = Hud.new()
+	hud.world = world
+	ui.add_child(hud)
+	screens = Screens.new()
+	screens.world = world
+	screens.hud = hud
+	screens.main = self
+	ui.add_child(screens)
+	run = Run.new()
+	run.main = self
+	run.world = world
+	run.hud = hud
+	run.screens = screens
+	hud.run = run
+	screens.run = run
+	add_child(run)
 	dev = load("res://src/dev/dev.gd").new()
 	dev.main = self
 	add_child(dev)

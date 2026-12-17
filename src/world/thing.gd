@@ -142,7 +142,9 @@ func can_interact() -> bool:
 	match kind:
 		"chest", "chest_paid", "chest_cursed":
 			return not used
-		"teleporter", "exit", "altar":
+		"exit":
+			return world.boss == null or not is_instance_valid(world.boss) or world.boss.st == Mob.St.DEAD
+		"teleporter", "altar":
 			return true
 		"fountain":
 			return not used

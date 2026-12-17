@@ -10,6 +10,8 @@ var _last := {}
 var music_a: AudioStreamPlayer
 var music_b: AudioStreamPlayer
 var _music_name := ""
+var _tw_in: Tween
+var _tw_out: Tween
 var sfx_volume := 1.0
 var music_volume := 0.7
 var muted := false
@@ -58,18 +60,29 @@ func music(name: String, fade: float = 1.5) -> void:
 		return
 	_music_name = name
 	var st := _stream(name, "music") if name != "" else null
+	if st is AudioStreamOggVorbis:
+		(st as AudioStreamOggVorbis).loop = true
+	elif st is AudioStreamWAV:
+		(st as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+		(st as AudioStreamWAV).loop_end = int((st as AudioStreamWAV).get_length() * (st as AudioStreamWAV).mix_rate)
 	var old := music_a
 	music_a = music_b
 	music_b = old
-	var tw := create_tween().set_parallel(true)
+	if _tw_out != null and _tw_out.is_valid():
+		_tw_out.kill()
+	if _tw_in != null and _tw_in.is_valid():
+		_tw_in.kill()
+	music_a.stop()
 	if old.playing:
-		tw.tween_property(old, "volume_db", -60.0, fade)
-		tw.chain().tween_callback(old.stop)
+		_tw_out = create_tween()
+		_tw_out.tween_property(old, "volume_db", -60.0, maxf(0.05, fade))
+		_tw_out.tween_callback(old.stop)
 	if st:
 		music_a.stream = st
 		music_a.volume_db = -60.0
 		music_a.play()
-		tw.tween_property(music_a, "volume_db", linear_to_db(maxf(0.0001, music_volume)), fade)
+		_tw_in = create_tween()
+		_tw_in.tween_property(music_a, "volume_db", linear_to_db(maxf(0.0001, music_volume)), maxf(0.05, fade)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 func set_music_volume(v: float) -> void:
 	music_volume = v

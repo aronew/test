@@ -44,6 +44,7 @@ var start_cell := Vector2.ZERO
 var map_dirty := true
 var seen_rooms := {}
 var hidden_found := false
+var shake_scale := 1.0
 
 func _ready() -> void:
 	_noise.frequency = 0.9
@@ -393,7 +394,7 @@ func _update_camera(d: float, f: float) -> void:
 	shake = maxf(0.0, shake - d * 1.6)
 	var s := shake * shake
 	var t := Time.get_ticks_msec() * 0.001 * 28.0
-	_shake_off = Vector2(_noise.get_noise_2d(t, 0.0), _noise.get_noise_2d(0.0, t)) * s * 9.0 + shake_dir * s * 5.0 * sin(t * 2.0)
+	_shake_off = Vector2(_noise.get_noise_2d(t, 0.0), _noise.get_noise_2d(0.0, t)) * s * 9.0 * shake_scale + shake_dir * s * 5.0 * sin(t * 2.0) * shake_scale
 	var tl := cam + _shake_off - view * 0.5 - Vector2(1, 1)
 	var tli := tl.floor()
 	cam_frac = tl - tli

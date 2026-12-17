@@ -14,14 +14,10 @@ func _ready() -> void:
 	if args.has("biome"):
 		main.world.biome_id = String(args["biome"])
 	if args.has("test"):
+		main.run.external = true
 		_run_test.call_deferred(String(args["test"]))
-	elif main.world.level == null:
-		_default_boot.call_deferred()
-
-func _default_boot() -> void:
-	var t = load("res://tests/move.gd").new()
-	main.world.load_level(Level.from_rows(t.level()))
-	main.world.spawn_hero(t.start())
+	else:
+		main.run.start.call_deferred()
 
 func _run_test(name: String) -> void:
 	Inp.virtual = true
