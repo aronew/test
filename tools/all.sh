@@ -17,6 +17,7 @@ run audio 60
 run duel 240
 run bossmoves 200
 run markers 120
+run perf 200
 if [ "$1" != "--quick" ]; then
   run audit 500
   run soak 590 --secs=60

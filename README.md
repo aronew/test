@@ -85,6 +85,7 @@ headless; add `--gfx` for tests that save screenshots to `out/` (needs `xvfb-run
 | `soak` | a bot plays each area through the real run loop looking for script errors and stuck states |
 | `flow`, `bossrun` | title → play → shop → next area → death → new run → boss → victory |
 | `audio` | every sound the code asks for exists, music loops |
+| `perf` | script time per frame on a crowded screen (headless, so without GPU cost) |
 | `stage`, `fxshots`, `zoo`, `poses` | screenshots for visual review |
 
 ## Audio
