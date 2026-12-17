@@ -36,6 +36,7 @@ class Arc:
 	var len := 8
 	var col := Color.WHITE
 	var flip := 1.0
+	var ys := 1.0                 # vertical squash of the crescent
 	var thrust := false
 
 class Num:
@@ -242,7 +243,7 @@ func _draw_arc(a: Arc) -> void:
 	for k in n + 1:
 		var u := float(k) / n
 		var ang := deg_to_rad(lerpf(trail, lead, u))
-		var dirv := Vector2(cos(ang) * a.flip, sin(ang))
+		var dirv := Vector2(cos(ang) * a.flip, sin(ang) * a.ys)
 		var thick := sin(u * PI * 0.5)        # thin at the tail, full at the blade
 		outer.append(base + dirv * a.r1)
 		inner.append(base + dirv * lerpf(a.r1, a.r0, thick * (0.85 - 0.35 * f)))
@@ -384,6 +385,7 @@ func swing(hero: Hero, s: Dictionary, d: Dictionary) -> void:
 		a.a0 = float(arc[0])
 		a.a1 = float(arc[1])
 		a.len = 9 if float(s["pw"]) < 80.0 else 12
+		a.ys = 0.84
 	arcs.append(a)
 
 func hit(m: Mob, dir: int, crit: bool, src: String) -> void:
@@ -419,11 +421,13 @@ func mob_swing(m: Mob, area: Rect2) -> void:
 	a.pos = Vector2(m.p.x * K.CELL + m.facing * 2.0, (m.p.y - m.hh * 0.6) * K.CELL)
 	a.flip = float(m.facing)
 	a.col = Color(1.0, 0.35, 0.3)
-	a.r1 = area.size.x * K.CELL * 0.9
-	a.r0 = a.r1 * 0.5
-	a.a0 = -100.0
-	a.a1 = 55.0
-	a.len = 9
+	# sized to the blow: as far as it reaches, about as tall as it hits
+	a.r1 = area.size.x * K.CELL * 0.82
+	a.r0 = a.r1 * 0.62
+	a.ys = clampf(area.size.y * 0.62 / maxf(0.5, area.size.x), 0.45, 0.9)
+	a.a0 = -95.0
+	a.a1 = 50.0
+	a.len = 8
 	arcs.append(a)
 
 func breach(m: Mob) -> void:
@@ -450,7 +454,7 @@ func hero_hurt(h: Hero, _amount: float) -> void:
 	var px := h.center() * K.CELL
 	sparks(px, 10, Vector2.ZERO, Color(1.0, 0.3, 0.3), 3.5)
 	chips(px, 5, Vector2(0, -0.5), Color(0.7, 0.1, 0.15), 2.0)
-	screen_flash(0.35, Color(1.0, 0.2, 0.2))
+	screen_flash(0.13, Color(1.0, 0.25, 0.25))      # a blink; the red edge carries the rest
 	hurt_vignette = 1.0
 
 func perfect_dodge(h: Hero) -> void:
