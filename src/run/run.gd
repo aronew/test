@@ -261,11 +261,25 @@ func travel_to(t: Thing) -> void:
 	if h == null or t == null or not is_instance_valid(t):
 		return
 	world.fx.ring(h.position + Vector2(0, -18), 40.0, Color(0.5, 0.85, 1.0, 0.9), 14.0)
-	h.teleport(t.p + Vector2(0.9, 0.0))
-	h.v = Vector2.ZERO
+	h.stand_at(t.p + Vector2(0.9, 0.0))
 	world.cam = h.p * K.CELL + Vector2(0, -34)
 	world.fx.ring(t.position + Vector2(0, -18), 46.0, Color(0.5, 0.85, 1.0, 0.9), 18.0)
 	world.fx.screen_flash(0.35, Color(0.6, 0.85, 1.0))
+	Sfx.play("travel")
+
+## The way out of anywhere, from the pause menu: back to where the area began. Every generated area is checked
+## so that nothing traps the hero (Stage.mend), with all its locks shut and with all of them open; this is for
+## whatever that check does not see.
+func return_to_entrance() -> void:
+	screens.close_all()
+	var h := world.hero
+	if h == null or state != S.PLAY or h.st == Hero.St.DEAD:
+		return
+	world.fx.ring(h.position + Vector2(0, -18), 40.0, Color(1.0, 0.85, 0.55, 0.9), 14.0)
+	h.stand_at(world.start_cell)
+	world.cam = h.p * K.CELL + Vector2(0, -34)
+	world.fx.ring(h.position + Vector2(0, -18), 46.0, Color(1.0, 0.85, 0.55, 0.9), 18.0)
+	world.fx.screen_flash(0.35, Color(1.0, 0.9, 0.7))
 	Sfx.play("travel")
 
 func _on_altar(_t: Thing) -> void:

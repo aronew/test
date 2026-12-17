@@ -28,17 +28,192 @@ const BREAKABLE := ["barrel", "crate", "urn"]
 static func generate(spec: Dictionary) -> Dictionary:
 	var gen: Dictionary = {}
 	var seed := int(spec["seed"])
-	for attempt in 6:
-		gen = LevelGen.build({"group": spec["group"], "recipe": spec["recipe"], "seed": seed + attempt * 101,
+	var fallback: Dictionary = {}
+	var proven := false
+	var tries := 0
+	for attempt in int(spec.get("tries", 8)):
+		var g: Dictionary = LevelGen.build({"group": spec["group"], "recipe": spec["recipe"], "seed": seed + attempt * 101,
 			"mobs": {"tier": int(spec.get("tier", 1)), "density": float(spec.get("density", 1.0)), "extraTiers": int(spec.get("extra_tiers", 1)),
 				"eliteWanderChance": float(spec.get("elite_chance", 0.5))}})
-		if gen.get("ok", false):
+		if not g.get("ok", false):
+			continue
+		tries += 1
+		# no level is played before the hero's real reach has been checked against it (and it has been mended)
+		var fix := mend(g)
+		if fix["ok"]:
+			gen = g
+			proven = true
 			break
-	if not gen.get("ok", false):
-		return {"ok": false}
+		if fallback.is_empty() or int(fix["score"]) < int(fallback["ext"]["mend"]["score"]):
+			fallback = g
+	if not proven:
+		if fallback.is_empty():
+			return {"ok": false}
+		gen = fallback
+		push_warning("stage %s/%s seed %d: no attempt could be proven traversable; using the best one (%s)" % [spec["group"], spec["recipe"], seed, gen["ext"]["mend"]["left"]])
 	var decor: Dictionary = Decorate.decorate(gen, {"seed": seed, "biome": spec.get("decor", {})})
 	var eco: Dictionary = Loot.economy(Loot.inputs_from_level(gen, {"minGold": int(spec.get("gold", 2200)), "lootLevel": int(spec.get("loot_level", 1))}), GRng.new(seed))
-	return {"ok": true, "gen": gen, "decor": decor, "eco": eco, "spec": spec}
+	return {"ok": true, "gen": gen, "decor": decor, "eco": eco, "spec": spec, "proven": proven, "tries": tries}
+
+## Checks a generated level against what the hero can really do (Reach) and repairs it in place (Mend): ladders
+## where a pit cannot be left or a ledge cannot be climbed, a few blocks cut where a ceiling is too low.
+## Writes the changed cells back into gen["grid"] and gen["ext"]["cells"], and leaves in gen["ext"]["mend"]:
+##   {ok, score, left, ladders, added, carved, grounded, rounds, ms, notes,
+##    skip: {marker index: true} for things walled in for good,
+##    shut: {marker index: true} for things within reach while every lock is shut,
+##    mobs_shut: one byte per gen["mobs"] entry, 1 when within reach while every lock is shut}.
+## ok means: nothing can trap the hero, everything placed can be reached, and a way on can be reached without
+## anything the player may not have. Pure: runs on the generator thread.
+static func mend(gen: Dictionary) -> Dictionary:
+	var markers: Array = gen["ext"]["markers"]
+	var pf := playfield(gen)
+	var L: Level = pf["level"]
+	var shut := shut_cells(pf, markers)
+	var start := Vector2i(-1, -1)
+	var targets: Array = []
+	var of_marker: PackedInt32Array = []
+	var keep := {}
+	for mi in markers.size():
+		var m: Dictionary = markers[mi]
+		var c := Vector2i(int(m["x"]), int(m["y"]))
+		match String(m["type"]):
+			"Start":
+				start = c
+			"Spikes", "BreakableFloor":
+				pass
+			_:
+				targets.append(c)
+				of_marker.append(mi)
+				keep[c.y * L.w + c.x] = true
+	var probes: Array = []
+	for mm: Dictionary in gen["mobs"]:
+		var pc := Vector2i(int(mm["x"]), int(mm["y"]))
+		probes.append(pc)
+		if pc.x > 0 and pc.y > 0 and pc.x < L.w and pc.y < L.h and not keep.has(pc.y * L.w + pc.x):
+			keep[pc.y * L.w + pc.x] = false        # a ladder may pass where a creature starts; stone is not cut there
+	var info := {"ok": false, "score": 1 << 20, "left": {"trapped": 0, "missed": 0}, "skip": {}, "shut": {}, "mobs_shut": PackedByteArray(), "notes": []}
+	gen["ext"]["mend"] = info
+	if start.x < 0:
+		info["notes"] = ["no entrance"]
+		return info
+	var res := Mend.run(shut, L.w, L.h, start, targets, keep, probes)
+	for k: String in ["left", "ladders", "added", "carved", "grounded", "rounds", "ms", "notes"]:
+		info[k] = res[k]
+	# write the changes back
+	var out: PackedByteArray = res["cells"]
+	var ext: PackedByteArray = gen["ext"]["cells"]
+	var rows: Array = gen["grid"]
+	var touched := {}
+	for i in out.size():
+		if out[i] != shut[i]:
+			ext[i] = 72 if out[i] == Level.LADDER else 46        # 'H' or '.'
+			touched[i / L.w] = true
+	for y: int in touched:
+		rows[y] = ext.slice(y * L.w, (y + 1) * L.w).get_string_from_ascii()
+	gen["ext"]["cells"] = ext
+	if not res.has("open"):
+		return info
+	# what is walled in for good is left out of the level; a way on must not be
+	var ok: bool = res["ok"]
+	var got_shut: PackedByteArray = res["shut"]
+	var exits := 0
+	var exits_free := 0
+	for ti: int in res["sealed"]:
+		info["skip"][of_marker[ti]] = true
+	for ti in targets.size():
+		var mi := of_marker[ti]
+		if got_shut[ti] == 1:
+			info["shut"][mi] = true
+		if markers[mi]["type"] == "ExitDoor":
+			exits += 1
+			if info["skip"].has(mi):
+				ok = false
+			if got_shut[ti] == 1:
+				exits_free += 1
+	info["mobs_shut"] = res["probe_shut"]
+	if exits > 0 and exits_free == 0 and ok:
+		# every way on is behind a lock: fine if it is a key lock and the key is not behind it too
+		ok = _key_opens_a_way(pf, markers, L, start, out, info)
+	var left: Dictionary = res["left"]
+	info["ok"] = ok
+	info["score"] = int(left["trapped"]) + 40 * int(left["missed"]) + (0 if ok or not res["ok"] else 5000)
+	return info
+
+## With only the key locks open: can the key be had (a chest of the key room or a creature, within reach while
+## everything is shut), and does a way on then lie within reach?
+static func _key_opens_a_way(pf: Dictionary, markers: Array, L: Level, start: Vector2i, mended: PackedByteArray, info: Dictionary) -> bool:
+	var has_key_lock := false
+	var cells := mended.duplicate()
+	for mi: int in pf["gates"]:
+		if markers[mi]["type"] == "KeyLock":
+			has_key_lock = true
+			for c: Vector2i in pf["gates"][mi]:
+				if cells[c.y * L.w + c.x] == Level.DOOR:
+					cells[c.y * L.w + c.x] = Level.AIR
+	if not has_key_lock:
+		return false
+	var key_at_hand := false
+	for b in (info["mobs_shut"] as PackedByteArray):
+		if b == 1:
+			key_at_hand = true
+			break
+	if not key_at_hand:
+		var rooms_by_uid := {}
+		for r: Dictionary in L.rooms:
+			rooms_by_uid[r["uid"]] = r
+		for mi: int in info["shut"]:
+			if String(markers[mi]["type"]).contains("Chest") and str((rooms_by_uid.get(markers[mi]["room"], {}) as Dictionary).get("id")) == "key":
+				key_at_hand = true
+	if not key_at_hand:
+		return false
+	var R := Reach.of(cells, L.w, L.h, false)
+	var fwd := R.flood(PackedInt32Array([R.node_below(start.x, start.y)]))
+	for m: Dictionary in markers:
+		if m["type"] == "ExitDoor":
+			var t := R.node_below(int(m["x"]), int(m["y"]))
+			if t >= 0 and fwd[t] == 1:
+				return true
+	return false
+
+## The level as it stands when play begins: breakable floors marked, plus the cells every lock and hidden wall
+## fills ({"level": Level, "gates": {marker index: Array[Vector2i]}}). Pure: used by the generator thread too.
+static func playfield(gen: Dictionary) -> Dictionary:
+	var L := Level.from_gen(gen)
+	var markers: Array = gen["ext"]["markers"]
+	var rooms_by_uid := {}
+	for r: Dictionary in L.rooms:
+		rooms_by_uid[r["uid"]] = r
+	var gates := {}
+	for mi in markers.size():
+		var m: Dictionary = markers[mi]
+		var mx := int(m["x"])
+		var my := int(m["y"])
+		match String(m["type"]):
+			"BreakableFloor":
+				for y in range(my, my + int(m.get("h", 1))):
+					for x in range(mx, mx + int(m.get("w", 1))):
+						if L.t(x, y) == Level.SOLID:
+							L.cells[y * L.w + x] = Level.BREAK
+			"KeyLock", "AbilityLock", "HiddenDoor":
+				var room: Dictionary = rooms_by_uid.get(m["room"], {})
+				var cells: Array = []
+				var wide := 2 if m["type"] == "HiddenDoor" else 1
+				for x in range(mx, mx + wide):
+					for y in range(int(room.get("y", my - 6)), int(room.get("y", my - 6)) + int(room.get("h", 12))):
+						if L.t(x, y) != Level.SOLID:
+							cells.append(Vector2i(x, y))
+				gates[mi] = cells
+	return {"level": L, "gates": gates}
+
+## Cell types with every lock and hidden wall shut, as the hero first meets them.
+static func shut_cells(pf: Dictionary, markers: Array) -> PackedByteArray:
+	var L: Level = pf["level"]
+	var cells := L.cells.duplicate()
+	for mi: int in pf["gates"]:
+		var v := Level.BREAK if markers[mi]["type"] == "HiddenDoor" else Level.DOOR
+		for c: Vector2i in pf["gates"][mi]:
+			cells[c.y * L.w + c.x] = v
+	return cells
 
 static func _pick(rng: RandomNumberGenerator, table: Array) -> String:
 	var total := 0.0
@@ -59,15 +234,9 @@ static func populate(world: World, built: Dictionary) -> void:
 	var biome := String(spec["biome"])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(gen["seed"]) * 7 + 13
-	var L := Level.from_gen(gen)
 	var markers: Array = gen["ext"]["markers"]
-	# cells changed before the first draw
-	for m: Dictionary in markers:
-		if m["type"] == "BreakableFloor":
-			for y in range(int(m["y"]), int(m["y"]) + int(m.get("h", 1))):
-				for x in range(int(m["x"]), int(m["x"]) + int(m.get("w", 1))):
-					if L.t(x, y) == Level.SOLID:
-						L.cells[y * L.w + x] = Level.BREAK
+	var pf := playfield(gen)
+	var L: Level = pf["level"]
 	world.tier = int(spec.get("tier", 1))
 	world.spec = spec
 	world.load_level(L, biome)
@@ -86,8 +255,18 @@ static func populate(world: World, built: Dictionary) -> void:
 	var scroll_budget := int(spec.get("scrolls", 0))
 	var scrolls_placed := 0
 	var loot_spots: Array = []
+	# what the generator's check found out (see mend): things walled in for good are left out, and the key
+	# of a key lock only goes where it can be had before the lock is open
+	var fix: Dictionary = gen["ext"].get("mend", {})
+	var skip: Dictionary = fix.get("skip", {})
+	var at_hand: Dictionary = fix.get("shut", {})
+	var checked := not fix.is_empty()
+	var key_placed := false
 	# ---------------------------------------------------------------- markers
-	for m: Dictionary in markers:
+	for mi in markers.size():
+		var m: Dictionary = markers[mi]
+		if skip.has(mi):
+			continue
 		var mx := int(m["x"])
 		var my := int(m["y"])
 		var gy := float(L.ground_y(mx, my))
@@ -104,7 +283,9 @@ static func populate(world: World, built: Dictionary) -> void:
 				var with_scroll := scrolls_placed < scroll_budget
 				if with_scroll:
 					scrolls_placed += 1
-				world.add_thing(Thing.make(world, "chest", at, {"gold": pile_gold, "key": str(room.get("id")) == "key", "scroll": with_scroll}))
+				var holds_key := str(room.get("id")) == "key" and not key_placed and (at_hand.has(mi) or not checked)
+				key_placed = key_placed or holds_key
+				world.add_thing(Thing.make(world, "chest", at, {"gold": pile_gold, "key": holds_key, "scroll": with_scroll}))
 			"PaidChest":
 				world.add_thing(Thing.make(world, "chest_paid", at, {"gold": pile_gold, "toll": G.prettify(900.0 * price_scale + 150.0 * G.loot_level)}))
 			"CursedChest":
@@ -141,12 +322,7 @@ static func populate(world: World, built: Dictionary) -> void:
 				var ex: Dictionary = (spec.get("exits", {}) as Dictionary).get(to, (spec.get("exits", {}) as Dictionary).get("next-a", {}))
 				world.add_thing(Thing.make(world, "exit", at, {"to": ex.get("to", ""), "label": ex.get("label", "Onward"), "tint": ex.get("tint", Color(0.6, 0.8, 1.0))}))
 			"KeyLock", "AbilityLock", "HiddenDoor":
-				var cells: Array = []
-				var wide := 2 if m["type"] == "HiddenDoor" else 1
-				for x in range(mx, mx + wide):
-					for y in range(int(room.get("y", my - 6)), int(room.get("y", my - 6)) + int(room.get("h", 12))):
-						if L.t(x, y) != Level.SOLID:
-							cells.append(Vector2i(x, y))
+				var cells: Array = pf["gates"][mi]
 				var kind := {"KeyLock": "lock_key", "AbilityLock": "lock_rune", "HiddenDoor": "hidden"}[m["type"]] as String
 				world.add_thing(Thing.make(world, kind, at, {"cells": cells}))
 			"Spikes":
@@ -207,11 +383,12 @@ static func populate(world: World, built: Dictionary) -> void:
 	for m: Dictionary in markers:
 		if m["type"] == "KeyLock":
 			key_needed = true
-	var key_room_has_chest := false
-	for r: Dictionary in L.rooms:
-		if str(r.get("id")) == "key":
-			key_room_has_chest = true
+	key_needed = key_needed and not key_placed
+	var mobs_at_hand: PackedByteArray = fix.get("mobs_shut", PackedByteArray())
+	var spare_holder: Mob = null
+	var mob_i := -1
 	for mm: Dictionary in mobs_in:
+		mob_i += 1
 		var kind := String(mm["kind"])
 		var id := _pick(rng, roster.get(kind, roster["melee"]))
 		var def: Dictionary = MobDefs.def(id)
@@ -240,9 +417,18 @@ static func populate(world: World, built: Dictionary) -> void:
 			mob.loot_scroll = "any"
 			mob.loot_motes = 3
 			mob.loot_gold = 150
-			if key_needed and not key_room_has_chest:
+		# the key is carried by something the hero can get at while the lock is still shut
+		if key_needed and (not checked or (mob_i < mobs_at_hand.size() and mobs_at_hand[mob_i] == 1)):
+			if elite:
 				mob.loot_key = true
 				key_needed = false
+			elif spare_holder == null:
+				spare_holder = mob
+	if key_needed:
+		if spare_holder != null:
+			spare_holder.loot_key = true
+		else:
+			world.drop("key", start + Vector2(1.5, -0.3), 1, false)
 	# ---------------------------------------------------------------- dressing
 	_dress(world, L, decor, rng, biome, taken, start)
 	world.spawn_hero(start)

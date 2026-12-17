@@ -30,6 +30,7 @@ var jump_held := 0
 var roll_cd := 0
 var roll_dir := 1
 var roll_extra := 0
+var roll_low := false         # this roll went under something too low to stand beneath
 var lock := 0                 # control lock, ticks
 var invuln := 0
 var speed_mul := 1.0
@@ -38,6 +39,7 @@ var face_lock := false
 var mantle_from := Vector2.ZERO
 var mantle_to := Vector2.ZERO
 var mantle_len := K.MANTLE_TICKS
+var hoist_base := 0.0           # feet height where the last jump began (or the floor last stood on)
 var ladder_x := 0
 var ladder_lock := 0
 var pound_from := 0.0
@@ -78,6 +80,24 @@ func tick() -> void:
 		St.DEAD: _t_dead()
 	air_t = 0 if on_ground else air_t + 1
 
+## Puts the hero at rest somewhere else (waystone travel, the way back to the entrance), whatever he was doing.
+func stand_at(at: Vector2) -> void:
+	if st == St.DEAD:
+		return
+	teleport(at)
+	st = St.NORMAL
+	st_t = 0
+	v = Vector2.ZERO
+	bump = Vector2.ZERO
+	hh = STAND_H
+	roll_pass = false
+	collide_oneway = true
+	gravity_mul = 1.0
+	jump_hold = 0
+	hoist_base = at.y
+	if combat:
+		combat.cancel()
+
 func controllable() -> bool:
 	return lock <= 0 and st != St.DEAD
 
@@ -113,6 +133,7 @@ func _t_normal() -> void:
 	if on_ground:
 		coyote = K.COYOTE
 		air_jumps = air_jumps_max
+		hoist_base = p.y
 		run_phase += absf(p.x - pp.x)
 	elif coyote > 0:
 		coyote -= 1
@@ -122,7 +143,8 @@ func _t_normal() -> void:
 		return
 	if free and _try_mantle(dir):
 		return
-	_oneway_assist()
+	if _try_hoist(dir, ay, free):
+		return
 	if jump_hold > 0:
 		jump_held += 1
 		if Inp.down("jump") or jump_held <= K.JUMP_MIN_HOLD:
@@ -152,6 +174,7 @@ func _try_jump(ay: int) -> bool:
 		return true
 	if air_jumps > 0:
 		air_jumps -= 1
+		hoist_base = p.y
 		v.y = -K.DJUMP_V
 		jump_hold = 0
 		squash = Vector2(0.8, 1.22)
@@ -187,31 +210,67 @@ func _on_land() -> void:
 	elif h > 7.8:
 		lock = maxi(lock, 6)
 
-## Near the top of a jump, feet that stop just short of a one-way platform pop onto it
-## (the kit's templates assume a double jump reaches a platform four cells up).
-func _oneway_assist() -> void:
-	if on_ground or v.y < -0.03 or v.y > 0.12 or p.y < drop_y:
-		return
-	var r := int(floor(p.y))
-	var d := p.y - float(r)
-	if d <= 0.0 or d > 0.4:
-		return
+## A one-way platform just overhead is climbed like a ledge. Near the top of a jump, feet that stop short of
+## it (by up to HOIST_REACH) are pulled up: a small gap pops straight on, a larger one is a short climb. The
+## platform may also be the one just ahead while a direction is held, which makes its end a ledge to catch.
+## Only a platform above where the last jump began counts: one the hero has just walked off stays left.
+## Holding down, dropping through or striking leaves the hero alone.
+func _try_hoist(dir: int, ay: int, free: bool) -> bool:
+	if on_ground or v.y < -0.05 or v.y > 0.22 or p.y < drop_y:
+		return false
+	if not free or ay > 0 or (combat and combat.busy()):
+		return false
 	var c0 := int(floor(p.x - hw + K.EPS))
 	var c1 := int(floor(p.x + hw - K.EPS))
+	var cols: Array[int] = [int(floor(p.x))]
 	for cx in range(c0, c1 + 1):
-		if lvl.oneway(cx, r) and not lvl.solid(cx, r - 1):
-			vis_off.y += d * K.CELL
-			p.y = float(r)
-			v.y = 0.0
-			on_ground = true
-			just_landed = true
-			land_height = 0.0
-			air_top = p.y
-			coyote = K.COYOTE
-			air_jumps = air_jumps_max
-			land_t = 0
-			landed.emit(0.0)
-			return
+		if not cols.has(cx):
+			cols.append(cx)
+	if dir != 0:
+		var ahead := int(floor(p.x + dir * (hw + K.HOIST_SIDE)))
+		if not cols.has(ahead):
+			cols.append(ahead)
+	var r_hi := int(floor(p.y - K.EPS))
+	var r_lo := int(ceil(p.y - K.HOIST_REACH - K.EPS))
+	for r in range(r_hi, r_lo - 1, -1):
+		var d := p.y - float(r)
+		if d <= 0.0 or float(r) > hoist_base - 0.05:
+			continue
+		for cx: int in cols:
+			if lvl.t(cx, r) != Level.ONEWAY or lvl.solid(cx, r - 1) or lvl.solid(cx, r - 2):
+				continue
+			var to := Vector2(clampf(p.x, float(cx) + hw + 0.02, float(cx + 1) - hw - 0.02), float(r))
+			if cx >= c0 and cx <= c1:
+				to.x = p.x
+			if not free_at(to, STAND_H) or not free_at(Vector2(p.x, float(r)), STAND_H):
+				continue
+			if d <= 0.4 and to.x == p.x:
+				# close enough to simply land
+				vis_off.y += d * K.CELL
+				p.y = float(r)
+				v.y = 0.0
+				on_ground = true
+				just_landed = true
+				land_height = 0.0
+				air_top = p.y
+				coyote = K.COYOTE
+				air_jumps = air_jumps_max
+				land_t = 0
+				landed.emit(0.0)
+				return false
+			st = St.MANTLE
+			st_t = 0
+			mantle_from = p
+			mantle_to = to
+			mantle_len = 8 + int(round(d * 5.0))
+			v = Vector2.ZERO
+			bump = Vector2.ZERO
+			jump_hold = 0
+			if dir != 0:
+				facing = dir
+			mantled.emit()
+			return true
+	return false
 
 # ------------------------------------------------------------------ damage
 func hurt(dmg: float, from_x: float, kb: float = 0.25, src: Node = null) -> int:
@@ -267,6 +326,7 @@ func _start_roll(dir: int) -> void:
 	roll_dir = dir if dir != 0 else facing
 	facing = roll_dir
 	roll_extra = 0
+	roll_low = false
 	hh = ROLL_H
 	roll_pass = true
 	invuln = maxi(invuln, K.ROLL_TICKS)
@@ -297,10 +357,15 @@ func _t_roll() -> void:
 		landed.emit(land_height * 0.65)
 	var stand := _can_stand()
 	if not stand:
+		roll_low = true
 		invuln = maxi(invuln, 3)
 		if wall != 0:
 			roll_dir = -roll_dir
 			facing = roll_dir
+	elif roll_low and st_t >= 6:
+		# out from under a low gap: the hero gets up at once, so a roll through a gap always ends just past it
+		_end_roll(true)
+		return
 	if stand and st_t >= 9 and Inp.pressed("jump", K.JUMP_BUFFER):
 		_end_roll(false)
 		if _try_jump(0):
@@ -381,7 +446,11 @@ func _t_ladder() -> void:
 	var spd := K.LADDER_V * (1.5 if st_t < 18 else 1.0)
 	var ny := p.y + ay * spd
 	if ay < 0:
-		if not lvl.ladder(ladder_x, int(floor(ny - 0.45))):
+		if lvl.ladder(ladder_x, int(floor(ny - 1.0))) and not lvl.ladder(ladder_x, int(floor(ny - 0.45))):
+			# hanging from the lowest rung of a ladder that ends in the air: pull up onto it
+			if not free_at(Vector2(p.x, ny), hh):
+				ny = p.y
+		elif not lvl.ladder(ladder_x, int(floor(ny - 0.45))):
 			# top of the ladder: step onto it
 			var top := int(floor(p.y - 0.45))
 			while lvl.ladder(ladder_x, top - 1):
@@ -397,7 +466,8 @@ func _t_ladder() -> void:
 			ny = p.y
 	elif ay > 0:
 		var below := int(floor(ny - K.EPS))
-		if lvl.solid(ladder_x, below):
+		# the foot of the ladder: solid ground, or a platform the ladder stands on
+		if lvl.solid(ladder_x, below) or (lvl.t(ladder_x, below) == Level.ONEWAY and p.y <= float(below) + K.EPS):
 			p.y = float(below)
 			_leave_ladder(4)
 			on_ground = true
@@ -437,7 +507,7 @@ func _try_mantle(dir: int) -> bool:
 		st_t = 0
 		mantle_from = p
 		mantle_to = to
-		mantle_len = 8 if on_ground else K.MANTLE_TICKS
+		mantle_len = 8 if on_ground else K.MANTLE_TICKS + maxi(0, int(round((p.y - float(ry) - 1.2) * 6.0)))
 		v = Vector2.ZERO
 		bump = Vector2.ZERO
 		jump_hold = 0

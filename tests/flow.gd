@@ -63,6 +63,18 @@ func run(h) -> void:
 	scr.close_all()
 	await h.secs(0.2)
 	h.expect("resumed", not h.world.paused and Inp.enabled)
+	# the way back to the entrance, from the pause menu: asks once, then takes the hero there
+	run.pause()
+	await h.secs(0.3)
+	var moved_from: Vector2 = h.hero.p
+	scr.activate("entrance")
+	h.expect("going back asks first", scr.mode == "pause" and h.hero.p == moved_from)
+	await h.secs(0.2)
+	await h.shot("ui_pause_back")
+	scr.activate("entrance")
+	await h.secs(0.5)
+	h.expect("back at the entrance", scr.mode == "" and h.hero.p.distance_to(h.world.start_cell) < 0.6 and h.hero.on_ground
+		and moved_from.distance_to(h.world.start_cell) > 2.0)
 	# leave through the first exit
 	var ex: Thing = null
 	for t: Thing in h.world.things:

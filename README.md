@@ -26,7 +26,9 @@ The first launch imports the audio and compiles shaders, so it takes a little lo
 | Map | `Tab` or `M` | Back |
 | Pause | `Esc` or `P` | Start |
 
-Down + jump drops through thin platforms. Down + attack in the air slams the ground.
+Down + jump drops through thin platforms. Down + attack in the air slams the ground. A platform or ledge
+just above the top of a jump is pulled up onto. The pause menu has **Return to the entrance**, which takes
+the hero back to where the area began.
 
 ## The game
 
@@ -42,6 +44,8 @@ Down + jump drops through thin platforms. Down + attack in the air slams the gro
 * **Foes**: nine creatures with telegraphed attacks, elite variants, and the Bellwarden at the top.
 * **Between runs**: Motes banked at altars buy permanent unlocks in the Reliquary. Winning opens the
   next Gloam level (0 to 5), which makes foes stronger and denser.
+* **Areas** are generated from room templates, then checked against what the hero can really do and
+  repaired before they are played (see *Every area can be walked*, below).
 
 ## Project layout
 
@@ -49,11 +53,12 @@ Down + jump drops through thin platforms. Down + attack in the air slams the gro
 |---|---|
 | `src/core` | constants (`k.gd`), input with press buffering (`inp.gd`), the cell grid (`level.gd`), swept box-versus-grid physics (`entity.gd`), sound player (`sfx.gd`), run state and save (`game.gd`) |
 | `src/hero`, `src/combat`, `src/mobs` | the hero's movement and strikes, items and projectiles, creature brain and definitions |
-| `src/gen` | the level generator: room graph, template placement, decoration, creature and loot budgets |
+| `src/gen` | the level generator: room graph, template placement, decoration, creature and loot budgets; the reach model (`reach.gd`) and the level repair (`mend.gd`) |
 | `src/world` | world tick loop and camera, stage population, level rendering and lights, interactables, pickups |
 | `src/art`, `src/fx`, `shaders` | code-drawn skeletal rigs, props and icons; particles and slashes; terrain, backdrop and final composite shaders |
 | `src/ui`, `src/run` | HUD, menus, map; the run loop that strings areas together |
 | `data/templates` | room templates used by the generator (JSON) |
+| `src/dev` | the test harness, and `pilot.gd`, a bot that plays single moves on the real hero |
 | `tools`, `tests` | developer scripts and scripted tests |
 
 The simulation runs at a fixed 60 Hz in cell units (one cell is 24 pixels) with its own collision
@@ -84,12 +89,54 @@ headless; add `--gfx` for tests that save screenshots to `out/` (needs `xvfb-run
 | `combat` | strike timing and damage, enemy wind-ups and telegraphs, rally, rolling through a blow, ranged kills, loot |
 | `duel`, `bossmoves` | every creature (and an elite, and the boss) against a scripted fighter; the boss's ranged attacks |
 | `audit` | 42 generated stages: nothing in walls, nothing floating, keys for locks, exits present |
+| `envelope` | the jump tables of the reach model are what the hero does: every distance and rise, under the lowest ceiling promised and under open sky, with six kinds of sloppy timing |
+| `reach` | 42 generated areas (`--seeds=6`): each one proven, no place the hero cannot leave, nothing placed out of reach, a way on that needs nothing the player may lack |
+| `traverse` | a bot plays every move the reach model promises on 14 generated areas with the real hero (about 86,000 moves; `--seeds=4` plays 28 areas) |
 | `soak` | a bot plays each area through the real run loop looking for script errors and stuck states |
 | `flow`, `bossrun` | title → play → shop → next area → death → new run → boss → victory |
 | `realinput` | real keyboard, mouse and gamepad events through the menus and in play (the other tests use a virtual pad) |
 | `audio` | every sound the code asks for exists, music loops |
 | `perf` | script time per frame on a crowded screen (headless, so without GPU cost) |
 | `stage`, `fxshots`, `zoo`, `poses` | screenshots for visual review |
+
+## Every area can be walked
+
+The room templates are only proven one room at a time, and for a smaller hero than this one. Stitched into
+an area they used to leave pits with no way out, ledges above the top of the jump and crawl gaps the hero
+does not fit through. So every area now goes through two more steps on the generator thread
+(`Stage.generate`), and is not played before it passes:
+
+1. **Reach** (`src/gen/reach.gd`) lists every place the hero can stand or hang and every move between two
+   of them: walk, fall, drop through, jump, roll, and the ladder moves. A jump is only listed when it works
+   for a person, not for a frame-perfect machine: the tables behind it are measured on the real controller
+   with late and early second presses and a late start (`tests/envelope.gd`), with the least headroom they
+   need, and with rules for what catches the hero on the way (a platform overhead, a block hanging into the
+   arc, a stepping stone in between).
+2. **Mend** (`src/gen/mend.gd`) repairs what Reach finds: a ladder out of a pit or up to a ledge, a hanging
+   ladder continued to the floor, a block that parts two ladders turned into a rung, at most four blocks
+   cut where a ceiling is too low for the jump or the body. It never opens a way around a lock.
+
+An area counts as proven when, with every lock shut and again with every lock open, no place that can be
+got to is without a way back to the entrance, everything placed (chests, waystones, doors, shops) can be
+reached, and a way on can be reached with nothing but what the area itself hands out. If an attempt cannot
+be proven the generator tries the next seed (up to eight). Things walled in for good are left out; a key
+goes to a holder that can be reached while the locks are still shut.
+
+`tests/traverse.gd` holds the model to the game: a bot plays every single listed move with the real hero.
+
+What this does not cover: states between "all locks shut" and "all locks open" (one door open, another
+shut) are not analysed, and nothing here knows about being knocked somewhere by a blow. **Return to the
+entrance** in the pause menu is the way out for those.
+
+If a movement number in `src/core/k.gd` changes, measure again and re-run the three tests:
+
+```bash
+T=300 tools/t.sh envelope --measure
+```
+
+```bash
+python3 tools/jumptable.py
+```
 
 ## Audio
 

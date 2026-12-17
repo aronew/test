@@ -111,6 +111,17 @@ it makes; `--raw` turns the step off.
 | cistern | 3 of 116 | 4 / 1 | 0 / 0 / 5 |
 | foundry | 2 of 122 | 3 / 0 | 1 / 2 / 3 |
 
+Three templates were then edited by hand in the packed files, because their waystone stood in a chamber
+with no opening at all (found by the reach check, `tools/t.sh reach`). Each got a hole in the chamber's
+floor or roof with a ladder through it: `undercroft-teleport-006` (column 5, rows 13 to 21),
+`foundry-teleport-001` (column 5, rows 7 to 9) and `foundry-teleport-015` (column 11, rows 6 to 12).
+Packing again from the kit's output undoes these three edits.
+
+The kit proves each template on its own and for a hero one cell tall. What stitched levels need beyond
+that (ways out of pits, ledges within the real jump, room for a hero 1.6 cells tall) is not fixed in the
+templates: `Stage.mend` checks and repairs every built level at run time (`src/gen/reach.gd`,
+`src/gen/mend.gd`). The parity test compares `LevelGen.build` output, which that step does not touch.
+
 What a built level can rely on for these libraries (the parity run checks it on every level it builds):
 a standing marker (anything but Spikes and BreakableFloor) is an air cell on a floor with two free cells
 above it; every Spikes cell is air on a floor; every BreakableFloor column is solid at the marker's `y`,

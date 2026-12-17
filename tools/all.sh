@@ -18,9 +18,16 @@ run duel 240
 run bossmoves 200
 run markers 120
 run perf 200
+# traversal: the model's jump tables against the hero, every generated level proven, every promised move played
+run envelope 300
 if [ "$1" != "--quick" ]; then
+  run reach 900 --seeds=6
+  run traverse 900 --combos=7 --seeds=2 --all=1
   run audit 500
   run soak 590 --secs=60
+else
+  run reach 300 --seeds=2
+  run traverse 300 --combos=7 --seeds=1
 fi
 run realinput 180 --gfx
 run flow 300 --gfx

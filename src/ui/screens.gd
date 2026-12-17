@@ -77,7 +77,8 @@ func _build_items() -> void:
 			items.append({"id": "quit", "label": "Leave"})
 		"pause":
 			items = [{"id": "resume", "label": "Resume"}, {"id": "map", "label": "Map"}, {"id": "settings", "label": "Settings"},
-				{"id": "controls", "label": "How to play"}, {"id": "abandon", "label": "Abandon the run"}, {"id": "quit", "label": "Quit to desktop"}]
+				{"id": "controls", "label": "How to play"}, {"id": "entrance", "label": "Return to the entrance"},
+				{"id": "abandon", "label": "Abandon the run"}, {"id": "quit", "label": "Quit to desktop"}]
 		"settings":
 			items = [{"id": "master", "label": "Master volume", "kind": "slider"}, {"id": "music", "label": "Music", "kind": "slider"},
 				{"id": "sfx", "label": "Sound effects", "kind": "slider"}, {"id": "shake", "label": "Screen shake", "kind": "slider"},
@@ -250,6 +251,11 @@ func activate(id: String = "") -> void:
 		"back":
 			G.save_game()
 			back()
+		"entrance":
+			if confirm == "entrance":
+				run.return_to_entrance()
+			else:
+				confirm = "entrance"
 		"abandon":
 			if confirm == "abandon":
 				run.abandon()
@@ -302,6 +308,9 @@ func _item_row(i: int, pos: Vector2, w: float, k: float, size: int = 40) -> void
 	if it["id"] == "abandon" and confirm == "abandon":
 		label = "Abandon? Press again"
 		col = UiKit.BLOOD.lightened(0.25)
+	elif it["id"] == "entrance" and confirm == "entrance":
+		label = "Go back? Press again"
+		col = UiKit.BRASS.lightened(0.2)
 	var row := Rect2(pos + Vector2(-16, -2), Vector2(w + 32, size + 8.0))
 	_rects.append(row)
 	var slide := (6.0 + 2.0 * sin(_time * 5.0)) if on else 0.0

@@ -1,6 +1,6 @@
 class_name K
 ## Shared constants. Simulation runs at 60 fixed ticks per second; lengths are in cells (1 cell = 24 px).
-## The movement numbers are the level kit's 30 Hz envelope re-derived for 60 Hz and checked by tests/envelope.gd
+## The movement numbers are the level kit's 30 Hz envelope re-derived for 60 Hz and checked by tests/move.gd
 ## (run 9.86 cells/s, jump apex 1.95 cells, double-jump apex 3.85 cells, terminal fall 19.5 cells/s).
 
 const CELL := 24.0
@@ -36,7 +36,9 @@ const ROLL_CD := 22               # 0.37 s
 const ROLL_BUFFER := 18           # 0.3 s
 const LADDER_V := 0.275           # 16.5 cells/s
 const MANTLE_TICKS := 14          # 0.24 s
-const MANTLE_REACH := 1.2         # feet may be this far below the ledge top
+const MANTLE_REACH := 1.75        # feet may be this far below the ledge top: a ledge caught with raised hands
+const HOIST_REACH := 0.8          # a one-way platform overhead: enough for a double jump four cells up, too little to be pulled up by a single hop
+const HOIST_SIDE := 0.35          # a platform this far ahead of the body can be caught by its end
 const FLOOR_CELLS := 6.0
 
 static func ticks(sec: float) -> int:
