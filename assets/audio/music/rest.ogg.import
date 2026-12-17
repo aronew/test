@@ -2,7 +2,7 @@
 
 importer="oggvorbisstr"
 type="AudioStreamOggVorbis"
-uid="uid://mmji6gufopn8"
+uid="uid://b3ldblefuneda"
 path="res://.godot/imported/rest.ogg-cd929bb9f1e1b899a08a228e6138c4b8.oggvorbisstr"
 
 [deps]
@@ -12,7 +12,7 @@ dest_files=["res://.godot/imported/rest.ogg-cd929bb9f1e1b899a08a228e6138c4b8.ogg
 
 [params]
 
-loop=false
+loop=true
 loop_offset=0
 bpm=0
 beat_count=0

@@ -42,7 +42,7 @@ func open(m: String, push: bool = false) -> void:
 		run.on_modal(true)
 
 func back() -> void:
-	Sfx.play("ui_back", -4.0)
+	Sfx.play("ui_back")
 	if stack.is_empty():
 		if mode in ["pause", "map", "travel", "reliquary", "settings", "controls"] and run.state == Run.S.PLAY:
 			close_all()
@@ -128,7 +128,7 @@ func _input(e: InputEvent) -> void:
 		for i in _rects.size():
 			if (_rects[i] as Rect2).has_point(e.position) and sel != i and mode != "travel":
 				sel = i
-				Sfx.play("ui_move", -8.0)
+				Sfx.play("ui_move")
 		return
 	if e is InputEventMouseButton:
 		if e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
@@ -141,7 +141,7 @@ func _input(e: InputEvent) -> void:
 						var k := clampf((e.position.x - (r.end.x - 266.0)) / 240.0, 0.0, 1.0)
 						G.settings[it["id"]] = snappedf(k, 0.1)
 						run.apply_settings()
-						Sfx.play("ui_move", -6.0)
+						Sfx.play("ui_move")
 					else:
 						activate()
 					break
@@ -180,13 +180,13 @@ func move(d: int) -> void:
 		return
 	sel = posmod(sel + d, items.size())
 	confirm = ""
-	Sfx.play("ui_move", -8.0)
+	Sfx.play("ui_move")
 
 func adjust(d: int) -> void:
 	if mode == "travel":
 		if ways.size() > 0:
 			sel = posmod(sel + d, ways.size())
-			Sfx.play("ui_move", -8.0)
+			Sfx.play("ui_move")
 		return
 	if items.is_empty():
 		return
@@ -195,12 +195,12 @@ func adjust(d: int) -> void:
 		"slider":
 			G.settings[it["id"]] = clampf(snappedf(float(G.settings[it["id"]]) + 0.1 * d, 0.1), 0.0, 1.0)
 			run.apply_settings()
-			Sfx.play("ui_move", -6.0)
+			Sfx.play("ui_move")
 		"toggle":
 			activate()
 		"choice":
 			G.difficulty = clampi(G.difficulty + d, 0, G.max_difficulty)
-			Sfx.play("ui_move", -6.0)
+			Sfx.play("ui_move")
 
 func activate(id: String = "") -> void:
 	if mode == "travel":
@@ -217,23 +217,23 @@ func activate(id: String = "") -> void:
 			kind = String(it.get("kind", ""))
 	if kind == "unlock":
 		if G.buy_unlock(id):
-			Sfx.play("scroll", -3.0)
+			Sfx.play("scroll")
 			_buy_flash = 1.0
 		else:
-			Sfx.play("empty", -3.0)
+			Sfx.play("empty")
 		return
 	if kind == "toggle":
 		G.settings[id] = not bool(G.settings.get(id, false))
 		run.apply_settings()
-		Sfx.play("ui_ok", -5.0)
+		Sfx.play("ui_ok")
 		return
 	if kind == "slider":
 		return
 	if kind == "choice":
 		G.difficulty = (G.difficulty + 1) % (G.max_difficulty + 1)
-		Sfx.play("ui_move", -6.0)
+		Sfx.play("ui_move")
 		return
-	Sfx.play("ui_ok", -4.0)
+	Sfx.play("ui_ok")
 	match id:
 		"begin":
 			run.begin()

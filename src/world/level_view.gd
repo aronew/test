@@ -302,6 +302,7 @@ func add_light(px: Vector2, radius: float, energy: float, col: Color, shadows: b
 	l.shadow_filter_smooth = 2.0
 	l.height = 90.0
 	l.blend_mode = Light2D.BLEND_MODE_ADD
+	l.range_item_cull_mask = 3        # layer 2 is the hero, who is lit by everything except the hero's own glow
 	l.set_meta("base", energy)
 	l.set_meta("flicker", flicker)
 	l.set_meta("phase", lights.get_child_count() * 1.0)

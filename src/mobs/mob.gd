@@ -396,7 +396,7 @@ func _t_windup() -> void:
 	if not tele_on and cast_len - cast_t <= K.ticks(MobDefs.TELEGRAPH):
 		tele_on = true
 		world.fx.telegraph(self)
-		Sfx.play("telegraph", -4.0)
+		Sfx.play("telegraph", -2.0)
 	if cast_t >= cast_len:
 		_release()
 
@@ -569,7 +569,7 @@ func _t_leap() -> void:
 func _quake(at: Vector2, dmg: float) -> void:
 	world.fx.quake(at)
 	world.add_shake(0.5)
-	Sfx.play("thud", 0.0)
+	Sfx.play("quake")
 	for dr: int in [-1, 1]:
 		var s := Shot.new()
 		s.setup(world, "mob", at + Vector2(dr * 0.8, -0.45), Vector2(dr * 0.2, 0.0), {"kind": "wave", "life": 70, "radius": 0.42})

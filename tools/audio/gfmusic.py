@@ -16,8 +16,22 @@ from gfsfx import nburst, nrm, nz, thump
 VEL = {"X": 1.0, "x": 0.72, "o": 0.45, "-": 0.28}
 
 
+def _smooth(n):
+    for p in (2, 3, 5, 7, 11):
+        while n % p == 0:
+            n //= p
+    return n == 1
+
+
 def loop_len(bpm, bars, beats=4):
-    return fastlen(int(round(bars * beats * 60.0 / bpm * SR)))
+    """Loop length in samples: the 11-smooth integer nearest to the exact musical length (keeps the
+    whole-loop FFTs fast; moves the tempo by well under 0.01 %)."""
+    n = int(round(bars * beats * 60.0 / bpm * SR))
+    for d in range(0, 100000):
+        for m in (n + d, n - d):
+            if _smooth(m):
+                return m
+    return fastlen(n)
 
 
 class Song:
@@ -80,7 +94,7 @@ class Song:
             g = fb
         return np.fft.irfft(out, n)
 
-    def master(self, rt60=2.4, damp=0.5, wet=1.0, echo_beats=0.75, echo_fb=0.4, echo_rev=0.3, air=0.0, target=-17.0, ceiling=-2.4):
+    def master(self, rt60=2.4, damp=0.5, wet=1.0, echo_beats=0.75, echo_fb=0.4, echo_rev=0.3, air=0.0, target=-17.0, ceiling=-2.8):
         n = self.n
         send = self.rev
         x = self.main.copy()
@@ -176,16 +190,16 @@ def lute_bass(m, dur=0.6, vel=1.0, var=0):
 
     def make(r):
         n = secs(dur)
-        x = pluck(f, dur, r, t60=1.6, t60_hf=0.22, pick=0.27, exc_fc=1300.0 + 2200.0 * q, noise_amt=0.12)
-        x = x + 0.55 * sine(f, n) * perc(n, 0.004, 0.45)
-        return fade(sat(x * 0.9, 1.4), 0.0, 0.04)
+        x = pluck(f, dur, r, t60=1.6, t60_hf=0.25, pick=0.2, exc_fc=1800.0 + 2600.0 * q, noise_amt=0.12)   # pick at 1/5: no major-third partial
+        x = x + 0.45 * sine(f, n) * perc(n, 0.004, 0.45)
+        return fade(sat(x * 0.8, 1.1), 0.0, 0.04)
     return _memo(("lute", m, round(dur, 2), q, var % 3), make)
 
 
 def tbell(m, dur=3.0, vel=1.0, var=0):
     """Soft FM bell (title motif)."""
     q = round(min(1.0, vel), 1)
-    return _memo(("tbell", m, q), lambda r: fm_bell(hz(m), 3.2, ratio=3.5, index=1.9 * q, t60=3.0, idx_t60=0.55, a=0.003, detune=4.0, sub=0.12))
+    return _memo(("tbell", m, q), lambda r: fm_bell(hz(m), 3.2, ratio=3.5, index=2.3 * q, t60=3.0, idx_t60=0.6, a=0.003, detune=4.0, sub=0.12))
 
 
 def glass(m, dur=3.0, vel=1.0, var=0, ratios=(1.0, 2.76, 5.40, 8.93), amps=(1.0, 0.45, 0.2, 0.08), ring=2.6):
@@ -198,7 +212,7 @@ def glass(m, dur=3.0, vel=1.0, var=0, ratios=(1.0, 2.76, 5.40, 8.93), amps=(1.0,
         x = modal(n, [f * k for k in ratios], [a * (q if i else 1.0) for i, a in enumerate(amps)],
                   [ring / (1 + 0.9 * i) for i in range(len(ratios))], r, detune=2.0, beat=1.4)
         k = secs(0.004)
-        x[:k] += 0.25 * q * nz(k, r, 3000.0, 9000.0) * decay(k, 0.003)
+        x[:k] += 0.12 * q * nz(k, r, 3000.0, 9000.0) * decay(k, 0.003)
         return fade(x * perc(n, 0.002, 1e9), 0.0, 0.3)
     return _memo(("glass", m, q, ratios, amps, ring), make)
 
@@ -233,7 +247,7 @@ def flute(m, dur, vel=1.0, var=0):
         ph0 = r.uniform(0, TAU)
         vib = np.minimum(1.0, t / 0.4) ** 2 * np.sin(TAU * 4.9 * t + ph0)
         ph = TAU * np.cumsum(f0 * (1.0 - 0.02 * np.exp(-t / 0.035)) * (1.0 + 0.005 * vib)) / SR
-        x = np.sin(ph) + 0.32 * np.sin(2 * ph + 0.4) + 0.11 * np.sin(3 * ph + 1.1) + 0.04 * np.sin(4 * ph)
+        x = np.sin(ph) + 0.4 * np.sin(2 * ph + 0.4) + 0.2 * np.sin(3 * ph + 1.1) + 0.09 * np.sin(4 * ph) + 0.05 * np.sin(5 * ph + 0.7) + 0.025 * np.sin(6 * ph)
         br = bp(r.standard_normal(n), min(f0 * 2.0, 5000.0), 1.6)
         x = x + nrm(br) * (0.05 + 0.2 * np.exp(-t / 0.05))
         return x * ease(n, 0.07, dur, rel) * (1.0 + 0.08 * vib)
@@ -467,7 +481,7 @@ def t_title():
             (8, 2, "D3 A3 E4 F4"), (10, 2, "F2 C3 A3 C4 F4"), (12, 2, "C3 G3 C4 E4"), (14, 2, "G2 D3 B3 D4"),
             (16, 2, "D3 A3 D4 F4"), (18, 2, "Bb2 F3 A3 D4"), (20, 2, "G2 D3 Bb3 E4"), (22, 1, "A2 E3 A3 D4"), (23, 1, "A2 E3 A3 E4")]
     b = S.layer()
-    pads(S, b, prog, attack=1.6, release=2.2, cut=1050.0)
+    pads(S, b, prog, attack=1.6, release=2.2, cut=1200.0)
     S.mix(b, -22.5, rev=0.35, name="pad")
     S.mix(drone(S, [(73.42, 1.0), (110.0, 0.3), (146.83, 0.18)]), -25.0, rev=0.15, name="drone")
     S.mix(bed(S, 350.0, 1400.0, 1), -38.0, rev=0.3, name="wind")
@@ -490,7 +504,7 @@ def t_title():
         for half, names in enumerate(pair):
             for j, nm in enumerate(names.split()):
                 v = (0.95 if j == 0 else 0.7 + 0.05 * j) * (0.85 if half else 1.0)
-                S.put(b, harp(note(nm), 3.5, v, k), S.t(bar + half, j * 0.5) + S.rng.normal(0, 0.005), v, -0.25 + 0.12 * j)
+                S.put(b, harp(note(nm), 3.5, v, k, hf=0.8), S.t(bar + half, j * 0.5) + S.rng.normal(0, 0.005), v, -0.25 + 0.12 * j)
                 k += 1
     S.mix(b, -19.5, rev=0.4, dly=0.12, name="harp")
 
@@ -498,7 +512,7 @@ def t_title():
     for bar, g in ((0, 1.0), (8, 0.8), (16, 0.9)):
         S.put(b, boom(), S.t(bar), g)
     S.mix(b, -18.0, rev=0.4, name="boom")
-    return S.master(rt60=3.2, damp=0.45, echo_beats=1.5, echo_fb=0.38, air=1.0)
+    return S.master(rt60=3.2, damp=0.45, echo_beats=1.5, echo_fb=0.38, air=2.5)
 
 
 # =========================================================================== RAMPARTS
@@ -509,7 +523,7 @@ def t_ramparts():
     Bc = [("C2", "C3 G3 C4 E4"), ("D2", "D3 A3 D4 F#4"), ("E2", "E3 B3 E4 G4"), ("B1", "B2 F#3 B3 E4")]
     form = A + A + Bc + A
     b = S.layer()
-    pads(S, b, [(2 * i, 2, names) for i, (_, names) in enumerate(form)], attack=0.9, release=1.6, cut=1250.0,
+    pads(S, b, [(2 * i, 2, names) for i, (_, names) in enumerate(form)], attack=0.9, release=1.6, cut=1600.0,
          gain=lambda bar: 0.7 if bar < 8 else (1.15 if 16 <= bar < 24 else 1.0))
     S.mix(b, -22.5, rev=0.3, name="pad")
 
@@ -523,7 +537,7 @@ def t_ramparts():
             for step, iv, v in (Pa if (bar < 8 or half == 0) else Pb):
                 S.put(b, lute_bass(note(root) + iv, 0.62, v, k), S.t(bar, step * 0.25) + S.rng.normal(0, 0.003), v)
                 k += 1
-    S.mix(b, -15.5, rev=0.08, name="ostinato")
+    S.mix(b, -16.5, rev=0.08, name="ostinato")
 
     b = S.layer()
     for bar in range(32):
@@ -536,7 +550,7 @@ def t_ramparts():
         hits(S, b, pat, [bar], taiko, jitter=0.002)
         if bar >= 8:
             hits(S, b, "....x.......x...", [bar], lambda v, i: taiko(v, i, 96.0), gain=0.55, pan=0.2)
-    S.mix(b, -12.0, rev=0.16, name="taiko")
+    S.mix(b, -13.0, rev=0.16, name="taiko")
 
     b = S.layer()
     hits(S, b, "..x...x...x...x.", range(4, 8), tick, pan=0.3)
@@ -560,7 +574,7 @@ def t_ramparts():
     k = 0
     for bar, names in counter.items():
         for j, nm in enumerate(names.split()):
-            S.put(b, harp(note(nm), 2.5, 0.8, k), S.t(bar, 2.0 + 0.5 * j) + S.rng.normal(0, 0.004), 0.7 + 0.08 * j, 0.35)
+            S.put(b, harp(note(nm), 2.5, 0.8, k, hf=0.8), S.t(bar, 2.0 + 0.5 * j) + S.rng.normal(0, 0.004), 0.7 + 0.08 * j, 0.35)
             k += 1
     S.mix(b, -21.0, rev=0.4, dly=0.25, name="harp")
 
@@ -573,7 +587,7 @@ def t_ramparts():
         d = beats * S.spb
         S.put(b, riser(d, bar), S.t(bar + 1) - d, g)
     S.mix(b, -23.0, rev=0.4, name="riser")
-    return S.master(rt60=2.2, damp=0.45, echo_beats=0.75, echo_fb=0.35, air=2.5)
+    return S.master(rt60=2.2, damp=0.45, echo_beats=0.75, echo_fb=0.35, air=3.5)
 
 
 # =========================================================================== CISTERNS
@@ -585,7 +599,7 @@ def t_cisterns():
     Bc = ["B2 F#3 B3 D4", "G2 D3 B3 D4", "A2 E3 A3 C#4", "F#2 C#3 F#3 C#4"]
     form = A + A + Bc + A
     b = S.layer()
-    pads(S, b, [(2 * i, 2, names) for i, names in enumerate(form)], attack=1.8, release=2.4, cut=820.0,
+    pads(S, b, [(2 * i, 2, names) for i, names in enumerate(form)], attack=1.2, release=1.3, cut=820.0,
          gain=lambda bar: 1.2 if 16 <= bar < 24 else 1.0)
     S.mix(b, -23.0, rev=0.45, name="pad")
 
@@ -634,7 +648,7 @@ def t_cisterns():
     play(S, b, [(bt, m, d, v * 0.85) for bt, m, d, v in seq(Mb, 16)], glass, jitter=0.004, spread=0.25)
     play(S, b, seq(M3, 24), glass, jitter=0.004, spread=0.15)
     play(S, b, [(bt, m + 12, d, 0.35) for bt, m, d, v in seq(M3, 24) if d >= 2], glass, jitter=0.004, spread=0.3)
-    S.mix(b, -17.5, rev=0.6, dly=0.25, name="glass")
+    S.mix(b, -19.0, rev=0.6, dly=0.25, name="glass")
 
     b = S.layer()
     for bar, nm in ((16, "B2"), (18, "G2"), (20, "A2"), (22, "F#2")):
@@ -651,7 +665,7 @@ def t_cisterns():
     b = S.layer()
     hits(S, b, "o.x.o.x.o.x.o.xo", range(16, 30), shaker, pan=0.3)
     S.mix(b, -33.0, rev=0.3, name="shaker")
-    return S.master(rt60=3.6, damp=0.35, echo_beats=0.75, echo_fb=0.5, air=1.5)
+    return S.master(rt60=3.6, damp=0.35, echo_beats=0.75, echo_fb=0.5, air=2.5)
 
 
 # =========================================================================== FOUNDRY
@@ -774,7 +788,7 @@ def t_belfry():
         else:
             prog.append((bar, 1, c[3]))
     pads(S, b, prog, attack=0.5, release=0.9, cut=1500.0, pre=0.15,
-         gain=lambda bar: 0.7 if bar < 8 else (1.0 + 0.08 * (bar - 32) if bar >= 32 else 1.0))
+         gain=lambda bar: 0.85 if bar < 8 else (1.0 + 0.08 * (bar - 32) if bar >= 32 else 1.0))
     S.mix(b, -22.5, rev=0.3, name="pad")
 
     # ostinato: root/fifth/third cell in 16ths (an octave above the bass)
@@ -789,7 +803,7 @@ def t_belfry():
         for j, iv in enumerate(cell):
             if iv is None:
                 continue
-            v = (1.0 if j % 4 == 0 else 0.62) * (0.8 if bar < 8 else 1.0)
+            v = (1.0 if j % 4 == 0 else 0.62) * (0.9 if bar < 8 else 1.0)
             S.put(b, harp(base + iv, six * 2.2, v, k, ring=1.1, hf=0.28), S.t(bar, j * 0.25), v, -0.2)
             k += 1
     S.mix(b, -18.0, rev=0.12, name="ostinato")
@@ -834,7 +848,7 @@ def t_belfry():
     for bar, g in ((0, 1.0), (4, 0.6), (8, 1.0), (12, 0.6), (16, 0.9), (20, 0.5), (24, 1.0), (28, 0.6), (32, 1.0), (34, 0.8), (36, 0.9), (38, 0.9), (39, 0.8)):
         S.put(b, bigbell(note("D3"), 5.0, 2.4), S.t(bar), g)
     S.put(b, bigbell(note("D3"), 5.0, 2.4), S.t(39, 2.0), 0.8)
-    S.mix(b, -14.0, rev=0.45, name="bell")
+    S.mix(b, -15.5, rev=0.45, name="bell")
 
     b = S.layer()
     for bar, (root, third, fifth, _) in enumerate(form):
@@ -887,7 +901,7 @@ def t_rest():
     CA9 = ("G2", "G3 C4 D4 E4", "G3 C4 D4 E4 G4 E4 D4 C4")
     form = [FM7, GF, EM7, AM7, DM9, EM7, FM7, G6, FM7, GF, AM7, CA9]      # two bars each
     b = S.layer()
-    pads(S, b, [(2 * i, 2, c[1]) for i, c in enumerate(form)], attack=1.5, release=2.2, cut=1300.0, pre=0.4)
+    pads(S, b, [(2 * i, 2, c[1]) for i, c in enumerate(form)], attack=1.5, release=2.2, cut=1500.0, pre=0.4)
     S.mix(b, -22.0, rev=0.4, name="pad")
 
     b = S.layer()
@@ -908,7 +922,7 @@ def t_rest():
                 if half == 1 and j >= 6 and i % 2 == 1:
                     continue                              # breathe at the end of each 4-bar phrase
                 v = (0.95 if j == 0 else 0.62 + 0.04 * (j % 4)) * (0.9 if half else 1.0)
-                S.put(b, harp(note(nm), 3.0, v, k, ring=2.6, hf=0.45), S.t(2 * i + half, j * 0.5) + S.rng.normal(0, 0.005), v, -0.3 + 0.6 * ((j * 3) % 8) / 7.0)
+                S.put(b, harp(note(nm), 3.0, v, k, ring=2.6, hf=0.8), S.t(2 * i + half, j * 0.5) + S.rng.normal(0, 0.005), v, -0.3 + 0.6 * ((j * 3) % 8) / 7.0)
                 k += 1
     S.mix(b, -18.0, rev=0.4, dly=0.1, name="harp")
 
@@ -919,7 +933,7 @@ def t_rest():
     play(S, b, seq(A, 0) + seq(Bm, 8) + seq(A2, 16), celesta, jitter=0.005, spread=0.15)
     S.mix(b, -19.5, rev=0.6, dly=0.3, name="celesta")
     S.mix(bed(S, 300.0, 1200.0, 3, depth=0.6), -40.0, rev=0.3, name="air")
-    return S.master(rt60=2.9, damp=0.45, echo_beats=1.5, echo_fb=0.35, air=2.0)
+    return S.master(rt60=2.9, damp=0.45, echo_beats=1.5, echo_fb=0.35, air=3.0)
 
 
 TRACKS = {

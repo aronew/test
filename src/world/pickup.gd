@@ -1,6 +1,8 @@
 class_name Pickup extends Entity
 ## Loot on the ground: gold and motes fly to the hero; food heals on touch; gear and scrolls wait for the interact key.
 
+static var chain := 0
+static var chain_ms := 0
 var kind := "gold"       # gold, mote, food, key, item, scroll
 var value := 1
 var item = null
@@ -111,11 +113,14 @@ func _collect(h: Hero) -> void:
 		"gold":
 			G.add_gold(value)
 			world.fx.pickup(p + Vector2(0, -0.3), Color(1.0, 0.85, 0.3))
-			Sfx.play("coin", -6.0, G.rng.randf_range(0.95, 1.15))
+			var now := Time.get_ticks_msec()
+			chain = chain + 1 if now - chain_ms < 450 else 0
+			chain_ms = now
+			Sfx.play("coin", -2.0, 1.0 + 0.05 * mini(chain, 9))        # a run of coins climbs in pitch
 		"mote":
 			G.add_motes(value)
 			world.fx.pickup(p + Vector2(0, -0.3), Color(0.5, 0.9, 1.0))
-			Sfx.play("mote", -3.0, G.rng.randf_range(0.95, 1.1))
+			Sfx.play("mote", 0.0, G.rng.randf_range(0.96, 1.1))
 		"food":
 			G.heal(G.max_hp * 0.15 * value)
 			world.fx.heal(h)

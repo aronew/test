@@ -13,6 +13,8 @@ continuity, silence at either end, spectral balance, L/R correlation.
 import argparse
 import os
 import sys
+
+sys.dont_write_bytecode = True
 import wave
 
 import numpy as np

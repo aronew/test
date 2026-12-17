@@ -184,6 +184,7 @@ func interact(h: Hero) -> void:
 			G.hp_changed.emit()
 			world.toast(position + Vector2(0, -30), "Cursed: 10 kills", Color(0.85, 0.4, 1.0))
 			world.fx.ring(position + Vector2(0, -8), 40.0, Color(0.8, 0.3, 1.0, 0.9), 16.0)
+			Sfx.play("curse")
 			_open_chest(h, 1.0)
 			world.drop_scroll(p + Vector2(0, -0.5), "")
 		"teleporter":
@@ -263,7 +264,7 @@ func hit(dir: int, _power: float) -> bool:
 			var at := position + Vector2(0, -8)
 			world.fx.chips(at, 8, Vector2(dir, -0.5), Color(0.55, 0.4, 0.3), 2.6)
 			world.fx.dust(p, 3, Vector2(dir * 0.3, -0.2))
-			Sfx.play("smash", -2.0, G.rng.randf_range(0.9, 1.15))
+			Sfx.play("smash", 0.0, G.rng.randf_range(0.93, 1.07))
 			var roll := G.rng.randf()
 			if roll < 0.45:
 				world.drop_gold(p + Vector2(0, -0.4), G.rng.randi_range(4, 14))

@@ -2,7 +2,7 @@
 
 importer="oggvorbisstr"
 type="AudioStreamOggVorbis"
-uid="uid://roy22gayy2jd"
+uid="uid://dn1sjiekas47f"
 path="res://.godot/imported/cisterns.ogg-c150197721170bb490b1cf0600f371d3.oggvorbisstr"
 
 [deps]
@@ -12,7 +12,7 @@ dest_files=["res://.godot/imported/cisterns.ogg-c150197721170bb490b1cf0600f371d3
 
 [params]
 
-loop=false
+loop=true
 loop_offset=0
 bpm=0
 beat_count=0

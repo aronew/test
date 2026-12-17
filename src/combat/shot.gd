@@ -105,7 +105,7 @@ func _hit_wall() -> void:
 	world.fx.shot_wall(self)
 	if kind == "arrow" or kind == "knife" or kind == "bolt":
 		stuck = 90
-		Sfx.play("arrow_wall", -6.0)
+		Sfx.play("arrow_wall", -3.0, randf_range(0.93, 1.07))
 	else:
 		dead = true
 

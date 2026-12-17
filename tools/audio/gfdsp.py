@@ -6,6 +6,8 @@ No scipy; filters are evaluated in the FFT domain (exact causal biquad
 responses with zero padding) or with a small per-sample state-variable loop
 for short swept sounds.
 """
+import io
+import os
 import re
 import subprocess
 import wave
@@ -686,21 +688,43 @@ def limiter(x, ceiling=0.8, look=0.005, circular=True, stats=None):
 
 
 # --------------------------------------------------------------------------- file output
+def _commit(path, data):
+    """Write bytes atomically (temp file + rename). An existing file with identical content is left
+    untouched, so its mtime stays put and an asset importer watching the folder never sees a
+    half-written or needlessly "changed" file. Returns True when the file was (re)written."""
+    path = str(path)
+    try:
+        with open(path, "rb") as f:
+            if f.read() == data:
+                return False
+    except OSError:
+        pass
+    tmp = os.path.join(os.path.dirname(path), "." + os.path.basename(path) + ".tmp")
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+    return True
+
+
 def write_wav(path, x):
     q = np.clip(np.round(np.asarray(x) * 32767.0), -32768, 32767).astype("<i2")
-    with wave.open(str(path), "wb") as w:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
         w.setnchannels(1 if q.ndim == 1 else q.shape[0])
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(q.tobytes() if q.ndim == 1 else q.T.tobytes())
+    return _commit(path, buf.getvalue())
 
 
 def write_ogg(path, x, quality=4):
     """Stereo float (2, n) -> Ogg Vorbis via ffmpeg/libvorbis, bit-exact flags for reproducible files."""
     pcm = np.ascontiguousarray(np.asarray(x, "<f4").T).tobytes()
-    cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "pipe:0",
-           "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "libvorbis", "-q:a", str(quality), str(path)]
-    subprocess.run(cmd, input=pcm, check=True)
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "pipe:0",
+           "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "libvorbis", "-q:a", str(quality),
+           "-f", "ogg", "pipe:1"]
+    out = subprocess.run(cmd, input=pcm, check=True, capture_output=True).stdout
+    return _commit(path, out)
 
 
 def read_audio(path, channels=None):

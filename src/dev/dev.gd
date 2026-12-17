@@ -69,9 +69,12 @@ func release_all() -> void:
 	for a in Inp.ACTIONS:
 		Inp.v_release(a)
 
+## Waits for a condition. Headless runs thousands of ticks a second, so the limit is also held to its
+## wall-clock length: anything done on a worker thread (stage building) gets real time to finish.
 func until(cond: Callable, max_ticks: int = 600) -> int:
 	var n := 0
-	while n < max_ticks and not cond.call():
+	var t0 := Time.get_ticks_msec()
+	while not cond.call() and (n < max_ticks or Time.get_ticks_msec() - t0 < max_ticks * 1000 / 60):
 		await get_tree().physics_frame
 		n += 1
 	return n

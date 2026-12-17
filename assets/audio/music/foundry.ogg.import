@@ -2,7 +2,7 @@
 
 importer="oggvorbisstr"
 type="AudioStreamOggVorbis"
-uid="uid://ch0stjmbdkxyk"
+uid="uid://d18vv07vxfc2"
 path="res://.godot/imported/foundry.ogg-f456f13a3a6c89cd768bb24527cf6ac8.oggvorbisstr"
 
 [deps]
@@ -12,7 +12,7 @@ dest_files=["res://.godot/imported/foundry.ogg-f456f13a3a6c89cd768bb24527cf6ac8.
 
 [params]
 
-loop=false
+loop=true
 loop_offset=0
 bpm=0
 beat_count=0

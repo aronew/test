@@ -31,6 +31,7 @@ var _noise := FastNoiseLite.new()
 var lview: LevelView
 var biome_id := "undercroft"
 var hero_light: PointLight2D
+var hero_fill: PointLight2D
 var layer_back: Node2D
 var layer_ents: Node2D
 var layer_fx: Node2D
@@ -75,6 +76,7 @@ func load_level(L: Level, biome: String = "undercroft") -> void:
 	level = L
 	lview.build(L, biome)
 	hero_light = null
+	hero_fill = null
 
 func spawn_hero(at: Vector2) -> Hero:
 	if hero and is_instance_valid(hero):
@@ -92,13 +94,18 @@ func spawn_hero(at: Vector2) -> Hero:
 	rig.hero = hero
 	hero.add_child(rig)
 	hero.rig = rig
-	hero.jumped.connect(func(air): fx.jump_dust(hero, air); Sfx.play("jump2" if air else "jump", -4.0))
-	hero.landed.connect(func(h): fx.land_dust(hero, h); Sfx.play("land", -6.0 + minf(6.0, h)))
-	hero.roll_started.connect(func(): fx.dust(hero.p, 5, Vector2(-hero.facing * 0.6, 0)); Sfx.play("roll", -3.0))
+	rig.light_mask = 2                # lit by the world's lamps, never by the glow the hero carries
+	hero.jumped.connect(func(air): fx.jump_dust(hero, air); Sfx.play("jump2" if air else "jump", 0.0, randf_range(0.95, 1.06)))
+	hero.landed.connect(func(h): fx.land_dust(hero, h); Sfx.play("land", -4.0 + minf(7.0, h * 0.9), randf_range(0.93, 1.07)))
+	hero.roll_started.connect(func(): fx.dust(hero.p, 5, Vector2(-hero.facing * 0.6, 0)); Sfx.play("roll"))
 	hero.pounded.connect(_on_pound)
+	hero.mantled.connect(func(): Sfx.play("mantle"))
 	cam = hero.p * K.CELL + Vector2(0, -24)
 	if hero_light == null:
 		hero_light = lview.add_light(hero.position, 190.0, 0.7, lview.biome["hero_light"], true)
+		hero_light.range_item_cull_mask = 1
+		hero_fill = lview.add_light(hero.position, 70.0, 0.8, (lview.biome["hero_light"] as Color).lerp(Color.WHITE, 0.5), false)
+		hero_fill.range_item_cull_mask = 2      # a soft fill only the hero receives: readable in the dark, never clipped
 	return hero
 
 func add_ent(e: Node, layer: Node2D = null) -> void:
@@ -409,6 +416,8 @@ func _update_camera(d: float, f: float) -> void:
 	lview.set_camera(tl, Time.get_ticks_msec() * 0.001)
 	if hero and hero_light:
 		hero_light.position = hero.position + Vector2(0, -22)
+		if hero_fill:
+			hero_fill.position = hero_light.position
 
 func cam_rect() -> Rect2:
 	return Rect2(cam - Vector2(K.VIEW_W, K.VIEW_H) * 0.5, Vector2(K.VIEW_W, K.VIEW_H))

@@ -228,7 +228,7 @@ func _draw_arc(a: Arc) -> void:
 		var p1 := base + Vector2(a.flip * ln, 0.0)
 		var c := a.col
 		c.a = fade
-		glow.draw_polygon(PackedVector2Array([p0 + Vector2(0, -w), p1 + Vector2(a.flip * 4.0, 0), p0 + Vector2(0, w)]), PackedColorArray([Color(c.r, c.g, c.b, 0.0), c, Color(c.r, c.g, c.b, 0.0)]))
+		glow.draw_primitive(PackedVector2Array([p0 + Vector2(0, -w), p1 + Vector2(a.flip * 4.0, 0), p0 + Vector2(0, w)]), PackedColorArray([Color(c.r, c.g, c.b, 0.0), c, Color(c.r, c.g, c.b, 0.0)]), PackedVector2Array())
 		glow.draw_line(p0.round(), p1.round(), Color(1, 1, 1, fade), 1.0)
 		return
 	# crescent: the trailing edge catches up with the leading edge as it fades
@@ -251,7 +251,8 @@ func _draw_arc(a: Arc) -> void:
 		co.append(c2.lerp(Color(1, 1, 1, c2.a), 0.6 * u))
 		ci2.append(Color(c2.r, c2.g, c2.b, 0.0))
 	for k in n:
-		glow.draw_polygon(PackedVector2Array([outer[k], outer[k + 1], inner[k + 1], inner[k]]), PackedColorArray([co[k], co[k + 1], ci2[k + 1], ci2[k]]))
+		# primitives, not polygons: the tail of the crescent is a sliver and must not go through triangulation
+		glow.draw_primitive(PackedVector2Array([outer[k], outer[k + 1], inner[k + 1], inner[k]]), PackedColorArray([co[k], co[k + 1], ci2[k + 1], ci2[k]]), PackedVector2Array())
 
 func _draw_num(n: Num) -> void:
 	var s := n.txt

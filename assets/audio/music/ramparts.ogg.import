@@ -2,7 +2,7 @@
 
 importer="oggvorbisstr"
 type="AudioStreamOggVorbis"
-uid="uid://cl37aeh3y33hb"
+uid="uid://d1t3mvt58lsqj"
 path="res://.godot/imported/ramparts.ogg-2e22d0601cb12e0ffd0d4e12c4ec5acd.oggvorbisstr"
 
 [deps]
@@ -12,7 +12,7 @@ dest_files=["res://.godot/imported/ramparts.ogg-2e22d0601cb12e0ffd0d4e12c4ec5acd
 
 [params]
 
-loop=false
+loop=true
 loop_offset=0
 bpm=0
 beat_count=0

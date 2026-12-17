@@ -60,9 +60,9 @@ const OUT := Color("0a0b16")
 var c := {
 	"thigh": 8.0, "shin": 8.0, "arm": 6.0, "fore": 6.0, "torso": 11.0, "neck": 1.0, "head": 4.4,
 	"w_leg": 3.6, "w_shin": 3.0, "w_arm": 3.0, "w_fore": 2.6, "w_sh": 7.0, "w_hip": 5.4,
-	"body": Color("e4dccb"), "body_d": Color("a9a3a8"), "leg": Color("3d3f5c"), "leg_d": Color("2a2b42"), "boot": Color("191a2c"),
-	"sleeve": Color("f2ecdf"), "sleeve_d": Color("8f8a96"), "glove": Color("4a3a36"), "skin": Color("d9b27a"),
-	"hood": Color("ece5d6"), "hood_d": Color("aaa4ac"), "face": Color("0d0e1c"), "eye": Color("7ff6ff"),
+	"body": Color("cfc7b6"), "body_d": Color("9a949a"), "leg": Color("3d3f5c"), "leg_d": Color("2a2b42"), "boot": Color("191a2c"),
+	"sleeve": Color("dbd4c6"), "sleeve_d": Color("847f8b"), "glove": Color("4a3a36"), "skin": Color("d9b27a"),
+	"hood": Color("d6cfc0"), "hood_d": Color("9c96a0"), "face": Color("0d0e1c"), "eye": Color("7ff6ff"),
 	"acc": Color("ff9f2e"), "acc_d": Color("c9601f"), "metal": Color("b9c4dc"), "metal_d": Color("6b7592"),
 	"head_kind": "hood", "cape": 0, "scarf": 0, "skirt": 3.0, "hunch": 0.0, "horn": 0.0, "pack": false, "belt": true,
 }
