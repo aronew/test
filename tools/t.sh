@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.."
 name="$1"; shift
 gfx=0; if [ "$1" = "--gfx" ]; then gfx=1; shift; fi
-log="out/$name.log"; mkdir -p out
+log="out/$name.log"; mkdir -p out; touch out/.gdignore   # keeps Godot from importing screenshots
 if [ $gfx = 1 ]; then
   timeout ${T:-120} xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --fixed-fps 60 -- --test="$name" "$@" > "$log" 2>&1
 else
